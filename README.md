@@ -2,7 +2,7 @@
 
 CompanyPulse is a company research tool. It pulls public records from a few sources, keeps the original payload, and shows a profile that says where each fact came from.
 
-The repo is at the start. Postgres runs in Docker. The API can answer health checks. Company data is not in yet.
+The repo is at the start. Postgres runs in Docker. The API can register users and answer health checks. Company data is not in yet.
 
 ## The problem I am trying to solve
 
@@ -46,10 +46,12 @@ uvicorn app.main:app --reload --port 8000
 
 - `GET /health` means the process is up
 - `GET /ready` means it can talk to Postgres
+- `POST /api/v1/auth/register` and `/login` return access and refresh tokens
+- The first registered account is an admin, so a local install has someone who can run ingestion later
 
 ## Status
 
-Database and API skeleton. No company records or UI yet.
+Database, API skeleton, and auth. No company records or UI yet.
 
 ## Limits I am not going to paper over
 
