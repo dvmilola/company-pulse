@@ -1,0 +1,46 @@
+# Architecture notes
+
+Working notes for the first build. The longer spec is in the original project write-up; this file is what I am actually implementing against.
+
+## Shape
+
+Modular monolith.
+
+- `frontend/` talks only to the FastAPI API
+- `backend/` owns auth, companies, ingestion, and later search/ML
+- Postgres is the system of record
+- A worker process picks up jobs from a Postgres table
+
+No Redis, no Celery, no microservices until the current setup is actually too slow or awkward.
+
+## Data layers
+
+Three layers, kept apart on purpose:
+
+1. Raw source records (`company_source_records.raw_payload`)
+2. Canonical company rows
+3. Model output, later, with `assignment_method` and confidence
+
+If a field is missing, the UI should say it is missing. It should not invent a value.
+
+## First connectors
+
+- Wikidata: structured organisation records
+- CSV: licensed or public dumps with a known schema
+
+GitHub and Companies House are registered as sources but stay disabled until those connectors exist.
+
+## Entity resolution in v1
+
+Auto-link only on:
+
+- the same source identifier
+- the same verified domain
+
+Name similarity is not enough to merge two companies. Bad merges poison search, profiles, and later recommendations.
+
+## Jobs
+
+Ingestion is slow and depends on other people's APIs, so it does not run inside the request that starts it. The API creates a job row. The worker runs it, writes logs, and can retry.
+
+Re-running the same provider record must not create a second company or a second copy of the same payload.
