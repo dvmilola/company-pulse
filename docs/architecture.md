@@ -18,9 +18,9 @@ No Redis, no Celery, no microservices until the current setup is actually too sl
 
 Three layers, kept apart on purpose:
 
-1. Raw source records (`company_source_records.raw_payload`)
-2. Canonical company rows
-3. Model output, later, with `assignment_method` and confidence
+1. Raw source records (`company_source_records.raw_payload`). `company_id` stays null until the record is linked.
+2. Canonical company rows, plus identifiers, domains, and industries that point back to a source record.
+3. Model output, later, with `assignment_method` and confidence. Source-provided industries use `assignment_method = source`.
 
 If a field is missing, the UI should say it is missing. It should not invent a value.
 
