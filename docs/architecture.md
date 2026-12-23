@@ -8,7 +8,8 @@ Modular monolith.
 
 - `frontend/` talks only to the FastAPI API
 - `backend/` owns auth, companies, ingestion, and later search/ML
-- Postgres is the system of record
+- Postgres is the system of record. Local Compose uses the `pgvector/pgvector:pg16` image so vector search can land later without swapping databases.
+- `pg_trgm` is enabled for name similarity during duplicate review. It is not used to auto-merge companies.
 - A worker process picks up jobs from a Postgres table
 
 No Redis, no Celery, no microservices until the current setup is actually too slow or awkward.

@@ -2,7 +2,7 @@
 
 CompanyPulse is a company research tool. It pulls public records from a few sources, keeps the original payload, and shows a profile that says where each fact came from.
 
-The repo is at the start. This commit only has the project notes, ignore rules, and example env vars. Next is Docker, Postgres, and a FastAPI skeleton.
+The repo is at the start. Postgres can run in Docker. The API is not in yet.
 
 ## The problem I am trying to solve
 
@@ -22,9 +22,18 @@ I want a system that:
 
 Wikidata and CSV import should work without paid keys. GitHub, Companies House, and the LLM analyst come later and will read keys from the environment.
 
+## Local database
+
+```bash
+cp .env.example .env
+docker compose up -d db
+```
+
+That starts Postgres 16 with `pgvector` and `pg_trgm`. The API and UI will join Compose once those apps exist.
+
 ## Status
 
-Not runnable yet.
+Database only. No API or UI yet.
 
 ## Limits I am not going to paper over
 
