@@ -24,6 +24,8 @@ Three layers, kept apart on purpose:
 
 If a field is missing, the UI should say it is missing. It should not invent a value.
 
+Normalisation writes a second copy of names, domains, countries, and years. The raw payload stays as received. A normalised name is a search key. It is not enough to merge two companies.
+
 ## First connectors
 
 - Wikidata: structured organisation records
