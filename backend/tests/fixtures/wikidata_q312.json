@@ -1,0 +1,65 @@
+{
+  "entities": {
+    "Q312": {
+      "id": "Q312",
+      "labels": {
+        "en": { "language": "en", "value": "Apple Inc." }
+      },
+      "descriptions": {
+        "en": { "language": "en", "value": "American multinational technology company" }
+      },
+      "aliases": {
+        "en": [
+          { "language": "en", "value": "Apple Computer" }
+        ]
+      },
+      "claims": {
+        "P31": [
+          {
+            "mainsnak": {
+              "datavalue": { "value": { "id": "Q4830453" }, "type": "wikibase-entityid" }
+            }
+          }
+        ],
+        "P17": [
+          {
+            "mainsnak": {
+              "datavalue": { "value": { "id": "Q30" }, "type": "wikibase-entityid" }
+            }
+          }
+        ],
+        "P856": [
+          {
+            "mainsnak": {
+              "datavalue": { "value": "https://www.apple.com/", "type": "string" }
+            }
+          }
+        ],
+        "P571": [
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": { "time": "+1976-04-01T00:00:00Z" },
+                "type": "time"
+              }
+            }
+          }
+        ],
+        "P452": [
+          {
+            "mainsnak": {
+              "datavalue": { "value": { "id": "Q11661" }, "type": "wikibase-entityid" }
+            }
+          }
+        ],
+        "P1278": [
+          {
+            "mainsnak": {
+              "datavalue": { "value": "HWUPKR0MPOU8FGXBT394", "type": "string" }
+            }
+          }
+        ]
+      }
+    }
+  }
+}
