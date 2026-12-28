@@ -1,3 +1,4 @@
+import asyncio
 from typing import Any
 
 from app.connectors.base.http import HttpError, get_json
@@ -7,7 +8,7 @@ from app.connectors.base.schemas import (
     SearchHit,
     SourceInfo,
 )
-from app.connectors.wikidata.queries import FALLBACK_SEED_QIDS
+from app.connectors.wikidata.queries import DISCOVERY_SEARCH_QUERIES, SEED_ORGANISATIONS
 from app.ingestion.normalize import (
     normalize_country,
     normalize_domain,
@@ -16,6 +17,9 @@ from app.ingestion.normalize import (
 )
 
 WIKIDATA_API = "https://www.wikidata.org/w/api.php"
+WIKIDATA_SPARQL = "https://query.wikidata.org/sparql"
+WBGET_BATCH = 50
+SPARQL_TIMEOUT = 8.0
 
 # instance of / subclass paths we treat as organisations
 ORG_HINTS = {
@@ -93,50 +97,118 @@ class WikidataConnector:
         return hits
 
     async def fetch(self, external_id: str) -> RawRecord:
-        qid = external_id.strip().upper()
-        if not qid.startswith("Q"):
-            raise HttpError(f"not a Wikidata item id: {external_id}")
+        records = await self.fetch_many([external_id])
+        if not records:
+            raise HttpError(f"Wikidata item not found: {external_id}", status_code=404)
+        return records[0]
 
-        data = await get_json(
-            WIKIDATA_API,
-            params={
-                "action": "wbgetentities",
-                "ids": qid,
-                "props": "labels|descriptions|aliases|claims",
-                "languages": "en",
-                "format": "json",
-            },
-        )
-        entity = data.get("entities", {}).get(qid)
-        if not entity or entity.get("missing") is not None:
-            raise HttpError(f"Wikidata item not found: {qid}", status_code=404)
-
-        instance_of = _entity_ids(entity, "P31")
-        extras: dict[str, Any] = {"instance_of": instance_of}
-        related_ids = instance_of + _entity_ids(entity, "P17") + _entity_ids(entity, "P452")
-        related = await self._entities(related_ids) if related_ids else {}
-        parent_ids: list[str] = []
-        for type_id in instance_of:
-            parent_ids.extend(_entity_ids(related.get(type_id, {}), "P279"))
-        extras["instance_of_parents"] = parent_ids
-
-        country_ids = _entity_ids(entity, "P17")
-        if country_ids:
-            extras["country_code"] = _iso_country_code(related.get(country_ids[0], {}))
-
-        industry_labels: list[str] = []
-        for industry_id in _entity_ids(entity, "P452"):
-            label = _english(related.get(industry_id, {}).get("labels"))
-            if label:
-                industry_labels.append(label)
-        extras["industry_labels"] = industry_labels
-
-        return RawRecord(external_id=qid, payload=data, extras=extras)
+    async def fetch_many(self, external_ids: list[str]) -> list[RawRecord]:
+        qids = [_require_qid(item) for item in external_ids]
+        records: list[RawRecord] = []
+        for chunk in _chunks(qids, WBGET_BATCH):
+            data = await get_json(
+                WIKIDATA_API,
+                params={
+                    "action": "wbgetentities",
+                    "ids": "|".join(chunk),
+                    "props": "labels|descriptions|aliases|claims",
+                    "languages": "en",
+                    "format": "json",
+                },
+            )
+            entities = data.get("entities", {})
+            pending: list[tuple[str, dict[str, Any], list[str], list[str], list[str], list[str]]] = []
+            related_ids: list[str] = []
+            for qid in chunk:
+                entity = entities.get(qid)
+                if not entity or entity.get("missing") is not None:
+                    continue
+                instance_of = _entity_ids(entity, "P31")
+                country_ids = _entity_ids(entity, "P17")
+                industry_ids = _entity_ids(entity, "P452")
+                headquarters_ids = _entity_ids(entity, "P159")
+                related_ids.extend(instance_of + country_ids + industry_ids + headquarters_ids)
+                pending.append(
+                    (qid, entity, instance_of, country_ids, industry_ids, headquarters_ids)
+                )
+            related = await self._entities(related_ids) if related_ids else {}
+            for qid, entity, instance_of, country_ids, industry_ids, headquarters_ids in pending:
+                records.append(
+                    RawRecord(
+                        external_id=qid,
+                        payload={"entities": {qid: entity}},
+                        extras=_record_extras(
+                            related,
+                            instance_of,
+                            country_ids,
+                            industry_ids,
+                            headquarters_ids,
+                        ),
+                    )
+                )
+            await asyncio.sleep(0.2)
+        return records
 
     async def list_seed_ids(self, limit: int = 25, offset: int = 0) -> list[str]:
-        # The public SPARQL endpoint stalls from this environment, so the seed
-        # uses a short list of known organisation ids and fetches them over the API.
-        return FALLBACK_SEED_QIDS[offset : offset + limit]
+        ids, _mode = await self.discover_seed_ids(limit=limit, offset=offset)
+        return ids
+
+    async def discover_seed_ids(self, limit: int = 25, offset: int = 0) -> tuple[list[str], str]:
+        page_size = max(1, min(limit, WBGET_BATCH))
+        try:
+            ids = await self._sparql_seed_ids(page_size, offset)
+        except HttpError:
+            ids = []
+            sparql_failed = True
+        else:
+            sparql_failed = False
+
+        if ids:
+            return ids, "sparql"
+        if not sparql_failed and offset > 0:
+            return [], "sparql"
+        fallback = await self._search_seed_ids(page_size, offset)
+        if not fallback:
+            raise HttpError("wikidata discovery returned no organisation ids")
+        return fallback, "wbsearchentities"
+
+    async def _sparql_seed_ids(self, limit: int, offset: int) -> list[str]:
+        query = SEED_ORGANISATIONS.format(limit=limit, offset=offset)
+        data = await get_json(
+            WIKIDATA_SPARQL,
+            params={"query": query, "format": "json"},
+            headers={"Accept": "application/sparql-results+json"},
+            timeout=SPARQL_TIMEOUT,
+            retries=1,
+        )
+        ids: list[str] = []
+        for row in data.get("results", {}).get("bindings", []):
+            uri = row.get("item", {}).get("value", "")
+            qid = uri.rsplit("/", 1)[-1]
+            if qid.startswith("Q"):
+                ids.append(qid)
+        return ids
+
+    async def _search_seed_ids(self, limit: int, offset: int) -> list[str]:
+        skipped = 0
+        collected: list[str] = []
+        seen: set[str] = set()
+        for query in DISCOVERY_SEARCH_QUERIES:
+            if len(collected) >= limit:
+                break
+            hits = await self.search(query, limit=WBGET_BATCH)
+            for hit in hits:
+                if hit.external_id in seen:
+                    continue
+                seen.add(hit.external_id)
+                if skipped < offset:
+                    skipped += 1
+                    continue
+                collected.append(hit.external_id)
+                if len(collected) >= limit:
+                    break
+            await asyncio.sleep(0.2)
+        return collected
 
     def normalize(self, record: RawRecord) -> NormalizedCompany:
         entity = record.payload.get("entities", {}).get(record.external_id, {})
@@ -169,6 +241,10 @@ class WikidataConnector:
         else:
             country_code = None
 
+        headquarters = record.extras.get("headquarters_location")
+        if not isinstance(headquarters, str):
+            headquarters = None
+
         return NormalizedCompany(
             external_id=record.external_id,
             name=name,
@@ -179,6 +255,7 @@ class WikidataConnector:
             primary_domain=normalize_domain(website),
             country_code=country_code,
             founded_year=founded,
+            headquarters_location=headquarters,
             identifiers=identifiers,
             industries=list(record.extras.get("industry_labels") or []),
         )
@@ -192,18 +269,22 @@ class WikidataConnector:
 
     async def _entities(self, ids: list[str]) -> dict[str, Any]:
         unique_ids = list(dict.fromkeys(ids))
-        data = await get_json(
-            WIKIDATA_API,
-            params={
-                "action": "wbgetentities",
-                "ids": "|".join(unique_ids),
-                "props": "labels|claims",
-                "languages": "en",
-                "format": "json",
-            },
-        )
-        entities = data.get("entities", {})
-        return entities if isinstance(entities, dict) else {}
+        collected: dict[str, Any] = {}
+        for chunk in _chunks(unique_ids, WBGET_BATCH):
+            data = await get_json(
+                WIKIDATA_API,
+                params={
+                    "action": "wbgetentities",
+                    "ids": "|".join(chunk),
+                    "props": "labels|claims",
+                    "languages": "en",
+                    "format": "json",
+                },
+            )
+            entities = data.get("entities", {})
+            if isinstance(entities, dict):
+                collected.update(entities)
+        return collected
 
 
 def _iso_country_code(country_entity: dict[str, Any]) -> str | None:
@@ -211,3 +292,41 @@ def _iso_country_code(country_entity: dict[str, Any]) -> str | None:
         if isinstance(value, str) and value:
             return value
     return None
+
+
+def _require_qid(external_id: str) -> str:
+    qid = external_id.strip().upper()
+    if not qid.startswith("Q"):
+        raise HttpError(f"not a Wikidata item id: {external_id}")
+    return qid
+
+
+def _chunks(values: list[str], size: int) -> list[list[str]]:
+    return [values[index : index + size] for index in range(0, len(values), size)]
+
+
+def _record_extras(
+    related: dict[str, Any],
+    instance_of: list[str],
+    country_ids: list[str],
+    industry_ids: list[str],
+    headquarters_ids: list[str],
+) -> dict[str, Any]:
+    extras: dict[str, Any] = {"instance_of": instance_of}
+    parent_ids: list[str] = []
+    for type_id in instance_of:
+        parent_ids.extend(_entity_ids(related.get(type_id, {}), "P279"))
+    extras["instance_of_parents"] = parent_ids
+    if country_ids:
+        extras["country_code"] = _iso_country_code(related.get(country_ids[0], {}))
+    industry_labels: list[str] = []
+    for industry_id in industry_ids:
+        label = _english(related.get(industry_id, {}).get("labels"))
+        if label:
+            industry_labels.append(label)
+    extras["industry_labels"] = industry_labels
+    if headquarters_ids:
+        extras["headquarters_location"] = _english(
+            related.get(headquarters_ids[0], {}).get("labels")
+        )
+    return extras
