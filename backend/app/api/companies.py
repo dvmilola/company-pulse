@@ -1,0 +1,154 @@
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import Session
+
+from app.api.deps import get_current_user
+from app.core.db import get_db
+from app.ingestion.normalize import normalize_domain, normalize_name
+from app.models.company import Company
+from app.models.company_domain import CompanyDomain
+from app.models.company_identifier import CompanyIdentifier
+from app.models.company_industry import CompanyIndustry
+from app.models.company_source_record import CompanySourceRecord
+from app.models.data_source import DataSource
+from app.models.user import User
+from app.schemas.company import (
+    CompanyDetail,
+    CompanyListItem,
+    CompanyPage,
+    DomainOut,
+    IdentifierOut,
+    IndustryOut,
+    SourceRecordOut,
+)
+
+router = APIRouter(prefix="/api/v1/companies", tags=["companies"])
+
+SORT_COLUMNS = {
+    "name": Company.canonical_name,
+    "updated_at": Company.updated_at,
+    "country": Company.country_code,
+}
+
+
+@router.get("", response_model=CompanyPage)
+def list_companies(
+    q: str | None = None,
+    country: str | None = None,
+    status_filter: str | None = Query(default=None, alias="status"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    sort: str = Query(default="name"),
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+) -> CompanyPage:
+    return _search_companies(db, q, country, status_filter, page, page_size, sort)
+
+
+@router.get("/search", response_model=CompanyPage)
+def search_companies(
+    q: str | None = None,
+    country: str | None = None,
+    status_filter: str | None = Query(default=None, alias="status"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    sort: str = Query(default="name"),
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+) -> CompanyPage:
+    return _search_companies(db, q, country, status_filter, page, page_size, sort)
+
+
+@router.get("/{company_id}", response_model=CompanyDetail)
+def get_company(
+    company_id: UUID,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+) -> CompanyDetail:
+    company = db.get(Company, company_id)
+    if company is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="company not found")
+
+    identifiers = db.scalars(
+        select(CompanyIdentifier).where(CompanyIdentifier.company_id == company.id)
+    ).all()
+    domains = db.scalars(
+        select(CompanyDomain).where(CompanyDomain.company_id == company.id)
+    ).all()
+    industries = db.scalars(
+        select(CompanyIndustry).where(CompanyIndustry.company_id == company.id)
+    ).all()
+    detail = CompanyDetail.model_validate(company)
+    detail.identifiers = [IdentifierOut.model_validate(row) for row in identifiers]
+    detail.domains = [DomainOut.model_validate(row) for row in domains]
+    detail.industries = [IndustryOut.model_validate(row) for row in industries]
+    return detail
+
+
+@router.get("/{company_id}/sources", response_model=list[SourceRecordOut])
+def get_company_sources(
+    company_id: UUID,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+) -> list[SourceRecordOut]:
+    company = db.get(Company, company_id)
+    if company is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="company not found")
+
+    rows = db.execute(
+        select(CompanySourceRecord, DataSource.name)
+        .join(DataSource, DataSource.id == CompanySourceRecord.data_source_id)
+        .where(CompanySourceRecord.company_id == company.id)
+        .order_by(CompanySourceRecord.collected_at.desc())
+    ).all()
+    return [
+        SourceRecordOut(
+            id=record.id,
+            source_name=source_name,
+            external_id=record.external_id,
+            collected_at=record.collected_at,
+            payload_hash=record.payload_hash,
+            normalized_payload=record.normalized_payload,
+        )
+        for record, source_name in rows
+    ]
+
+
+def _search_companies(
+    db: Session,
+    q: str | None,
+    country: str | None,
+    status_filter: str | None,
+    page: int,
+    page_size: int,
+    sort: str,
+) -> CompanyPage:
+    stmt = select(Company)
+    if q:
+        domain = normalize_domain(q)
+        name = normalize_name(q) or q.lower()
+        clause = or_(
+            Company.canonical_name.ilike(f"%{q}%"),
+            Company.normalized_name.ilike(f"%{name}%"),
+        )
+        if domain:
+            clause = or_(clause, Company.primary_domain == domain)
+        stmt = stmt.where(clause)
+    if country:
+        stmt = stmt.where(Company.country_code == country.upper())
+    if status_filter:
+        stmt = stmt.where(Company.company_status == status_filter)
+
+    total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
+    sort_column = SORT_COLUMNS.get(sort, Company.canonical_name)
+    rows = db.scalars(
+        stmt.order_by(sort_column).offset((page - 1) * page_size).limit(page_size)
+    ).all()
+    return CompanyPage(
+        items=[CompanyListItem.model_validate(row) for row in rows],
+        total=total,
+        page=page,
+        page_size=page_size,
+    )

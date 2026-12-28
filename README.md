@@ -2,7 +2,7 @@
 
 CompanyPulse is a company research tool. It pulls public records from a few sources, keeps the original payload, and shows a profile that says where each fact came from.
 
-The repo is at the start. Postgres runs in Docker. The API can register users. Wikidata and CSV connectors can turn source records into the shared company shape. Nothing is written to the company tables yet.
+The repo is at the start. Postgres runs in Docker. An admin can queue Wikidata or CSV ingestion. A worker writes source records and canonical companies. Signed-in users can search those companies.
 
 ## The problem I am trying to solve
 
@@ -44,14 +44,25 @@ alembic upgrade head
 uvicorn app.main:app --reload --port 8000
 ```
 
+In a second terminal, start the worker:
+
+```bash
+cd backend
+source .venv/bin/activate
+python -m app.workers
+```
+
 - `GET /health` means the process is up
 - `GET /ready` means it can talk to Postgres
 - `POST /api/v1/auth/register` and `/login` return access and refresh tokens
 - The first registered account is an admin, so a local install has someone who can run ingestion later
+- `POST /api/v1/admin/ingestion/csv` queues a CSV import
+- `POST /api/v1/admin/ingestion/jobs` queues a Wikidata ingest
+- `GET /api/v1/companies?q=` searches ingested companies
 
 ## Status
 
-Database, auth, company schema, normalisation, Wikidata, and CSV import. No ingestion worker or UI yet.
+Ingestion worker and company search API. No UI yet.
 
 ## Limits I am not going to paper over
 
