@@ -1,0 +1,4 @@
+external_id,name,website,country,description,industry,founded_year,status
+csv-flutterwave,Flutterwave,https://flutterwave.com,Nigeria,Payments infrastructure for businesses in Africa,fintech,2016,active
+csv-paystack,Paystack,https://paystack.com,NG,Payments API for online businesses,fintech,2015,active
+csv-andela,Andela,https://andela.com,US,Talent network for software engineers,technology,2014,active

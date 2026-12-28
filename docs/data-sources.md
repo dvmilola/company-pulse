@@ -13,7 +13,14 @@ Missing Wikidata fields do not mean the company lacks that attribute in the real
 
 ## CSV
 
-Coming in the next slice. Imports need a known schema and a dataset we are allowed to use.
+- Coverage: whatever the uploaded file contains.
+- Auth: none for the parser. Upload will sit behind admin auth later.
+- Required field: a company name, either as `name` or a mapped column such as `legalName`.
+- Optional fields: `external_id`, `website`, `country`, `description`, `industry`, `founded_year`, `status`, `headquarters_location`.
+- Limits: UTF-8 `.csv`, 5 MB, 10,000 rows.
+- Invalid rows are rejected with a line number. Valid rows still import.
+- If `external_id` is missing, the importer builds one from the normalised name, domain, and country so a re-run does not invent a new id.
+- The sample fixture is a small demo file of public company websites, not a licensed commercial dump.
 
 ## GitHub and Companies House
 
