@@ -28,10 +28,10 @@ Normalisation writes a second copy of names, domains, countries, and years. The 
 
 ## First connectors
 
-- Wikidata: `wbsearchentities` for name search, `wbgetentities` for the raw record and related labels. The current seed fetches a short list of known organisation ids.
+- Wikidata: `wbsearchentities` for name search, batched `wbgetentities` for raw records and related labels. Seed discovery is paginated SPARQL with a `wbsearchentities` fallback and an ingestion cursor.
 - CSV: licensed or public dumps with a known schema
 
-GitHub and Companies House are registered as sources but stay disabled until those connectors exist.
+GitHub and Companies House connectors are enabled. GitHub uses the public REST API. Companies House uses the official register API and requires `COMPANIES_HOUSE_API_KEY`.
 
 ## Entity resolution in v1
 

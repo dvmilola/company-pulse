@@ -19,6 +19,7 @@ async def get_json(
     headers: dict[str, str] | None = None,
     timeout: float = 20.0,
     retries: int = 3,
+    auth: tuple[str, str] | None = None,
 ) -> Any:
     request_headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
     if headers:
@@ -26,7 +27,12 @@ async def get_json(
 
     last_error: Exception | None = None
     client_timeout = httpx.Timeout(timeout, connect=10.0)
-    async with httpx.AsyncClient(timeout=client_timeout, headers=request_headers) as client:
+    client_auth = httpx.BasicAuth(auth[0], auth[1]) if auth else None
+    async with httpx.AsyncClient(
+        timeout=client_timeout,
+        headers=request_headers,
+        auth=client_auth,
+    ) as client:
         for attempt in range(retries):
             try:
                 response = await asyncio.wait_for(

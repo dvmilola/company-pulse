@@ -13,6 +13,8 @@ class Settings(BaseSettings):
     jwt_secret: str = "dev-only-change-me"
     jwt_access_minutes: int = 15
     jwt_refresh_days: int = 7
+    github_token: str | None = None
+    companies_house_api_key: str | None = None
 
 
 settings = Settings()

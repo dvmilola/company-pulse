@@ -6,8 +6,9 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import require_admin
 from app.connectors.csv_import.importer import CsvImportError, parse_csv
+from app.core.config import settings
 from app.core.db import get_db
-from app.ingestion.jobs import enqueue_ingestion
+from app.ingestion.jobs import enqueue_ingestion, retry_ingestion_job
 from app.models.data_source import DataSource
 from app.models.ingestion_job import IngestionJob
 from app.models.ingestion_job_log import IngestionJobLog
@@ -30,11 +31,30 @@ def create_job(
     source = _enabled_source(db, body.source)
     payload: dict[str, object] = {}
     if source.name == "wikidata":
-        payload = {"qids": body.qids, "limit": body.limit}
+        payload = {"qids": body.qids, "limit": body.limit, "offset": body.offset}
+    elif source.name == "github":
+        payload = {"orgs": body.orgs, "limit": body.limit, "page": body.page}
+    elif source.name == "companies_house":
+        if not settings.companies_house_api_key:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="COMPANIES_HOUSE_API_KEY is not set",
+            )
+        payload = {
+            "company_numbers": body.company_numbers,
+            "limit": body.limit,
+            "start_index": body.start_index,
+            "q": body.q,
+        }
     elif source.name == "csv":
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="upload a CSV with POST /api/v1/admin/ingestion/csv",
+        )
+    else:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"source '{source.name}' is not ingestible yet",
         )
     return enqueue_ingestion(db, source, body.job_type, payload, user.id)
 
@@ -97,6 +117,21 @@ def get_job_logs(
             .order_by(IngestionJobLog.created_at)
         ).all()
     )
+
+
+@router.post("/jobs/{job_id}/retry", response_model=IngestionJobOut)
+def retry_job(
+    job_id: UUID,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_admin),
+) -> IngestionJob:
+    job = db.get(IngestionJob, job_id)
+    if job is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="job not found")
+    try:
+        return retry_ingestion_job(db, job)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
 
 def _enabled_source(db: Session, name: str) -> DataSource:
