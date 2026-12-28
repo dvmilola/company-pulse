@@ -36,6 +36,26 @@ def test_fixture_looks_like_organisation() -> None:
     assert WikidataConnector().looks_like_organisation(_record()) is True
 
 
+def test_subclass_of_organisation_is_accepted() -> None:
+    record = RawRecord(
+        external_id="Q1",
+        payload={"entities": {"Q1": {}}},
+        extras={
+            "instance_of": ["Q1668024"],
+            "instance_of_parents": ["Q4830453"],
+            "industry_labels": [],
+        },
+    )
+    assert WikidataConnector().looks_like_organisation(record) is True
+
+
+def test_fallback_seed_qids_are_wikidata_ids() -> None:
+    from app.connectors.wikidata.queries import FALLBACK_SEED_QIDS
+
+    assert FALLBACK_SEED_QIDS
+    assert all(qid.startswith("Q") for qid in FALLBACK_SEED_QIDS)
+
+
 def test_source_info_declares_licence() -> None:
     info = WikidataConnector().source_info()
     assert info.licence == "CC0"

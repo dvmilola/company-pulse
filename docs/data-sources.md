@@ -4,7 +4,7 @@
 
 - Coverage: global, uneven. Well-known firms are more complete than small local companies.
 - Auth: none.
-- Search: Wikidata `wbsearchentities`. Related country codes and industry labels also come from `wbgetentities`. SPARQL is reserved for a later seed list, not fuzzy name search.
+- Search: Wikidata `wbsearchentities`. Related country codes and industry labels also come from `wbgetentities`. The current seed uses a short list of known organisation ids, because the public SPARQL endpoint stalls from this environment.
 - Stored raw record: `wbgetentities` JSON.
 - Licence: CC0.
 - Limits: public API. The connector sends a User-Agent and retries 429/5xx.

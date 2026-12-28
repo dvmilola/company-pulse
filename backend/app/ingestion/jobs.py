@@ -153,6 +153,7 @@ def _run_wikidata(
             record = asyncio.run(connector.fetch(str(qid)))
             if not connector.looks_like_organisation(record):
                 log_job(db, job, f"skipped {qid}: not an organisation", severity="warning")
+                db.commit()
                 continue
             normalized = connector.normalize(record)
             ingest_record(db, source, record, normalized, job)

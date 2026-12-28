@@ -1,0 +1,117 @@
+import { useQuery } from "@tanstack/react-query";
+import { useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
+import { searchCompanies } from "../api";
+
+export function Companies() {
+  const [draft, setDraft] = useState("");
+  const [q, setQ] = useState("");
+  const [country, setCountry] = useState("");
+  const [page, setPage] = useState(1);
+
+  const query = useQuery({
+    queryKey: ["companies", q, country, page],
+    queryFn: () => searchCompanies({ q, country, page }),
+  });
+
+  function onSearch(event: FormEvent) {
+    event.preventDefault();
+    setPage(1);
+    setQ(draft.trim());
+  }
+
+  const totalPages = query.data ? Math.max(1, Math.ceil(query.data.total / query.data.page_size)) : 1;
+
+  return (
+    <main className="mx-auto max-w-[1200px] px-6 py-10">
+      <h1 className="text-[44px] leading-[1.3] tracking-[-0.66px]">Companies</h1>
+      <p className="mt-3 max-w-2xl text-slate">
+        Search by name or domain. Results only include records that have been ingested.
+      </p>
+
+      <form onSubmit={onSearch} className="mt-8 flex flex-col gap-3 md:flex-row">
+        <input
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          placeholder="Search companies…"
+          className="flex-1 rounded-[16px] border border-line bg-paper px-4 py-3 text-[16px] outline-none placeholder:text-smoke"
+        />
+        <input
+          value={country}
+          onChange={(event) => {
+            setCountry(event.target.value.toUpperCase());
+            setPage(1);
+          }}
+          placeholder="Country"
+          maxLength={2}
+          className="w-full rounded-[16px] border border-line px-4 py-3 text-[16px] outline-none placeholder:text-smoke md:w-32"
+        />
+        <button type="submit" className="rounded-full bg-ink px-5 py-3 text-[16px] text-paper">
+          Search
+        </button>
+      </form>
+
+      <section className="mt-8 overflow-x-auto rounded-[20px] bg-paper shadow-[var(--shadow-float)]">
+        {query.isLoading ? <p className="p-6 text-slate">Loading companies…</p> : null}
+        {query.error ? (
+          <p className="p-6 text-ink">
+            {query.error instanceof Error ? query.error.message : "Could not load companies"}
+          </p>
+        ) : null}
+        {query.data && query.data.items.length === 0 ? (
+          <p className="p-6 text-slate">No companies match this search.</p>
+        ) : null}
+        {query.data && query.data.items.length > 0 ? (
+          <table className="w-full text-left text-[15px]">
+            <thead className="bg-mist text-ash">
+              <tr>
+                <th className="px-5 py-3 font-normal">Name</th>
+                <th className="px-5 py-3 font-normal">Domain</th>
+                <th className="px-5 py-3 font-normal">Country</th>
+                <th className="px-5 py-3 font-normal">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {query.data.items.map((company) => (
+                <tr key={company.id} className="border-t border-line">
+                  <td className="px-5 py-4">
+                    <Link to={`/companies/${company.id}`} className="hover:underline">
+                      {company.canonical_name}
+                    </Link>
+                  </td>
+                  <td className="px-5 py-4 text-slate">{company.primary_domain ?? "—"}</td>
+                  <td className="px-5 py-4 text-slate">{company.country_code ?? "—"}</td>
+                  <td className="px-5 py-4 text-slate">{company.company_status ?? "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : null}
+      </section>
+
+      <div className="mt-6 flex items-center justify-between text-[15px] text-slate">
+        <span>
+          {query.data ? `${query.data.total} companies` : ""}
+        </span>
+        <div className="flex gap-3">
+          <button
+            type="button"
+            disabled={page <= 1}
+            onClick={() => setPage((value) => value - 1)}
+            className="rounded-full border border-ink px-4 py-1.5 text-ink disabled:opacity-40"
+          >
+            Previous
+          </button>
+          <button
+            type="button"
+            disabled={page >= totalPages}
+            onClick={() => setPage((value) => value + 1)}
+            className="rounded-full border border-ink px-4 py-1.5 text-ink disabled:opacity-40"
+          >
+            Next
+          </button>
+        </div>
+      </div>
+    </main>
+  );
+}

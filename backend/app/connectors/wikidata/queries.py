@@ -8,3 +8,6 @@ LIMIT {limit}
 OFFSET {offset}
 """
 
+# Apple, Google, Microsoft, Amazon, Meta. Used for the local seed ingest.
+FALLBACK_SEED_QIDS = ["Q312", "Q95", "Q2283", "Q3884", "Q380"]
+

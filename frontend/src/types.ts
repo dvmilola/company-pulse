@@ -1,0 +1,78 @@
+export type User = {
+  id: string;
+  email: string;
+  role: string;
+  account_status: string;
+};
+
+export type TokenResponse = {
+  access_token: string;
+  refresh_token: string;
+  token_type: string;
+  user: User;
+};
+
+export type CompanyListItem = {
+  id: string;
+  canonical_name: string;
+  primary_domain: string | null;
+  country_code: string | null;
+  company_status: string | null;
+  updated_at: string;
+};
+
+export type CompanyPage = {
+  items: CompanyListItem[];
+  total: number;
+  page: number;
+  page_size: number;
+};
+
+export type CompanyDetail = {
+  id: string;
+  canonical_name: string;
+  normalized_name: string;
+  description: string | null;
+  website_url: string | null;
+  primary_domain: string | null;
+  country_code: string | null;
+  headquarters_location: string | null;
+  founded_year: number | null;
+  company_status: string | null;
+  created_at: string;
+  updated_at: string;
+  identifiers: { identifier_type: string; identifier_value: string; verified_status: string }[];
+  domains: { domain: string; verification_status: string }[];
+  industries: { taxonomy: string; industry_name: string; assignment_method: string }[];
+};
+
+export type SourceRecord = {
+  id: string;
+  source_name: string;
+  external_id: string;
+  collected_at: string;
+  payload_hash: string;
+  normalized_payload: Record<string, unknown> | null;
+};
+
+export type IngestionJob = {
+  id: string;
+  source_id: string;
+  job_type: string;
+  status: string;
+  started_at: string | null;
+  completed_at: string | null;
+  records_processed: number;
+  records_failed: number;
+  retry_count: number;
+  error_summary: string | null;
+  created_at: string;
+};
+
+export type IngestionLog = {
+  id: string;
+  severity: string;
+  message: string;
+  extra: Record<string, unknown> | null;
+  created_at: string;
+};

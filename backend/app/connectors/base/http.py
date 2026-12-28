@@ -25,11 +25,15 @@ async def get_json(
         request_headers.update(headers)
 
     last_error: Exception | None = None
-    async with httpx.AsyncClient(timeout=timeout, headers=request_headers) as client:
+    client_timeout = httpx.Timeout(timeout, connect=10.0)
+    async with httpx.AsyncClient(timeout=client_timeout, headers=request_headers) as client:
         for attempt in range(retries):
             try:
-                response = await client.get(url, params=params)
-            except httpx.HTTPError as exc:
+                response = await asyncio.wait_for(
+                    client.get(url, params=params),
+                    timeout=timeout,
+                )
+            except (httpx.HTTPError, TimeoutError) as exc:
                 last_error = exc
                 await asyncio.sleep(0.5 * (attempt + 1))
                 continue

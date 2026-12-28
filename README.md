@@ -29,7 +29,7 @@ cp .env.example .env
 docker compose up -d db
 ```
 
-That starts Postgres 16 with `pgvector` and `pg_trgm`. The API and UI will join Compose once those apps exist.
+That starts Postgres 16 with `pgvector` and `pg_trgm`. The API, worker, and UI still run on the host.
 
 ## Local API
 
@@ -52,6 +52,16 @@ source .venv/bin/activate
 python -m app.workers
 ```
 
+In a third terminal, start the UI:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+The UI is at `http://localhost:5173`. Vite proxies `/api` to the local FastAPI process.
+
 - `GET /health` means the process is up
 - `GET /ready` means it can talk to Postgres
 - `POST /api/v1/auth/register` and `/login` return access and refresh tokens
@@ -60,9 +70,11 @@ python -m app.workers
 - `POST /api/v1/admin/ingestion/jobs` queues a Wikidata ingest
 - `GET /api/v1/companies?q=` searches ingested companies
 
+A sample CSV lives at `backend/tests/fixtures/sample_companies.csv`.
+
 ## Status
 
-Ingestion worker and company search API. No UI yet.
+Local UI for register, login, company search, sourced profiles, and admin ingestion. Semantic search and the LLM analyst are not in this slice.
 
 ## Limits I am not going to paper over
 

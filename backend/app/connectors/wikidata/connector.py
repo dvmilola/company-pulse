@@ -7,7 +7,7 @@ from app.connectors.base.schemas import (
     SearchHit,
     SourceInfo,
 )
-from app.connectors.wikidata.queries import SEED_ORGANISATIONS
+from app.connectors.wikidata.queries import FALLBACK_SEED_QIDS
 from app.ingestion.normalize import (
     normalize_country,
     normalize_domain,
@@ -16,7 +16,6 @@ from app.ingestion.normalize import (
 )
 
 WIKIDATA_API = "https://www.wikidata.org/w/api.php"
-WIKIDATA_SPARQL = "https://query.wikidata.org/sparql"
 
 # instance of / subclass paths we treat as organisations
 ORG_HINTS = {
@@ -112,9 +111,14 @@ class WikidataConnector:
         if not entity or entity.get("missing") is not None:
             raise HttpError(f"Wikidata item not found: {qid}", status_code=404)
 
-        extras: dict[str, Any] = {"instance_of": _entity_ids(entity, "P31")}
-        related_ids = _entity_ids(entity, "P17") + _entity_ids(entity, "P452")
+        instance_of = _entity_ids(entity, "P31")
+        extras: dict[str, Any] = {"instance_of": instance_of}
+        related_ids = instance_of + _entity_ids(entity, "P17") + _entity_ids(entity, "P452")
         related = await self._entities(related_ids) if related_ids else {}
+        parent_ids: list[str] = []
+        for type_id in instance_of:
+            parent_ids.extend(_entity_ids(related.get(type_id, {}), "P279"))
+        extras["instance_of_parents"] = parent_ids
 
         country_ids = _entity_ids(entity, "P17")
         if country_ids:
@@ -130,19 +134,9 @@ class WikidataConnector:
         return RawRecord(external_id=qid, payload=data, extras=extras)
 
     async def list_seed_ids(self, limit: int = 25, offset: int = 0) -> list[str]:
-        query = SEED_ORGANISATIONS.format(limit=limit, offset=offset)
-        data = await get_json(
-            WIKIDATA_SPARQL,
-            params={"query": query, "format": "json"},
-            headers={"Accept": "application/sparql-results+json"},
-        )
-        ids: list[str] = []
-        for row in data.get("results", {}).get("bindings", []):
-            uri = row.get("item", {}).get("value", "")
-            qid = uri.rsplit("/", 1)[-1]
-            if qid.startswith("Q"):
-                ids.append(qid)
-        return ids
+        # The public SPARQL endpoint stalls from this environment, so the seed
+        # uses a short list of known organisation ids and fetches them over the API.
+        return FALLBACK_SEED_QIDS[offset : offset + limit]
 
     def normalize(self, record: RawRecord) -> NormalizedCompany:
         entity = record.payload.get("entities", {}).get(record.external_id, {})
@@ -191,7 +185,8 @@ class WikidataConnector:
 
     def looks_like_organisation(self, record: RawRecord) -> bool:
         instance_of = set(record.extras.get("instance_of") or [])
-        return bool(instance_of & ORG_HINTS) or bool(
+        parents = set(record.extras.get("instance_of_parents") or [])
+        return bool((instance_of | parents) & ORG_HINTS) or bool(
             record.extras.get("industry_labels")
         )
 

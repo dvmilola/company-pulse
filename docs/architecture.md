@@ -28,7 +28,7 @@ Normalisation writes a second copy of names, domains, countries, and years. The 
 
 ## First connectors
 
-- Wikidata: `wbsearchentities` for name search, `wbgetentities` for the raw record and related labels. SPARQL is only for the later seed list.
+- Wikidata: `wbsearchentities` for name search, `wbgetentities` for the raw record and related labels. The current seed fetches a short list of known organisation ids.
 - CSV: licensed or public dumps with a known schema
 
 GitHub and Companies House are registered as sources but stay disabled until those connectors exist.
