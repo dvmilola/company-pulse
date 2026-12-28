@@ -37,10 +37,10 @@ GitHub and Companies House are registered as sources but stay disabled until tho
 
 Auto-link only on:
 
-- the same source identifier
-- the same verified domain
+- the same source identifier already stored for that company
+- an identifier value such as a Wikidata id or LEI
 
-Name similarity is not enough to merge two companies. Bad merges poison search, profiles, and later recommendations.
+Domain matches stay unlinked until the domain is verified. Name similarity is not enough to merge two companies. Bad merges poison search, profiles, and later recommendations.
 
 ## Jobs
 
