@@ -26,6 +26,9 @@ CANONICAL_FIELDS = (
     "founded_year",
     "status",
     "headquarters_location",
+    "product",
+    "technology",
+    "alias",
 )
 
 DEFAULT_ALIASES = {
@@ -38,6 +41,9 @@ DEFAULT_ALIASES = {
     "founded_year": ("founded_year", "founded", "inception"),
     "status": ("status", "company_status"),
     "headquarters_location": ("headquarters_location", "hq", "location", "city"),
+    "product": ("product", "products"),
+    "technology": ("technology", "technologies", "tech"),
+    "alias": ("alias", "aliases", "trading_name"),
 }
 
 

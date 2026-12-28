@@ -37,3 +37,6 @@ class NormalizedCompany(BaseModel):
     company_status: str | None = None
     identifiers: dict[str, str] = Field(default_factory=dict)
     industries: list[str] = Field(default_factory=list)
+    products: list[str] = Field(default_factory=list)
+    technologies: list[str] = Field(default_factory=list)
+    headquarters_location: str | None = None

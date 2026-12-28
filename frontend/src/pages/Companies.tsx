@@ -7,11 +7,14 @@ export function Companies() {
   const [draft, setDraft] = useState("");
   const [q, setQ] = useState("");
   const [country, setCountry] = useState("");
+  const [industry, setIndustry] = useState("");
+  const [product, setProduct] = useState("");
+  const [technology, setTechnology] = useState("");
   const [page, setPage] = useState(1);
 
   const query = useQuery({
-    queryKey: ["companies", q, country, page],
-    queryFn: () => searchCompanies({ q, country, page }),
+    queryKey: ["companies", q, country, industry, product, technology, page],
+    queryFn: () => searchCompanies({ q, country, industry, product, technology, page }),
   });
 
   function onSearch(event: FormEvent) {
@@ -26,15 +29,15 @@ export function Companies() {
     <main className="mx-auto max-w-[1200px] px-6 py-10">
       <h1 className="text-[44px] leading-[1.3] tracking-[-0.66px]">Companies</h1>
       <p className="mt-3 max-w-2xl text-slate">
-        Search by name or domain. Results only include records that have been ingested.
+        Search by name, alias, or domain. Filters only match values stored from sources.
       </p>
 
-      <form onSubmit={onSearch} className="mt-8 flex flex-col gap-3 md:flex-row">
+      <form onSubmit={onSearch} className="mt-8 grid gap-3 md:grid-cols-[1fr_repeat(4,minmax(0,140px))_auto]">
         <input
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
           placeholder="Search companies…"
-          className="flex-1 rounded-[16px] border border-line bg-paper px-4 py-3 text-[16px] outline-none placeholder:text-smoke"
+          className="rounded-[16px] border border-line bg-paper px-4 py-3 text-[16px] outline-none placeholder:text-smoke"
         />
         <input
           value={country}
@@ -44,7 +47,34 @@ export function Companies() {
           }}
           placeholder="Country"
           maxLength={2}
-          className="w-full rounded-[16px] border border-line px-4 py-3 text-[16px] outline-none placeholder:text-smoke md:w-32"
+          className="rounded-[16px] border border-line px-4 py-3 text-[16px] outline-none placeholder:text-smoke"
+        />
+        <input
+          value={industry}
+          onChange={(event) => {
+            setIndustry(event.target.value);
+            setPage(1);
+          }}
+          placeholder="Industry"
+          className="rounded-[16px] border border-line px-4 py-3 text-[16px] outline-none placeholder:text-smoke"
+        />
+        <input
+          value={product}
+          onChange={(event) => {
+            setProduct(event.target.value);
+            setPage(1);
+          }}
+          placeholder="Product"
+          className="rounded-[16px] border border-line px-4 py-3 text-[16px] outline-none placeholder:text-smoke"
+        />
+        <input
+          value={technology}
+          onChange={(event) => {
+            setTechnology(event.target.value);
+            setPage(1);
+          }}
+          placeholder="Technology"
+          className="rounded-[16px] border border-line px-4 py-3 text-[16px] outline-none placeholder:text-smoke"
         />
         <button type="submit" className="rounded-full bg-ink px-5 py-3 text-[16px] text-paper">
           Search

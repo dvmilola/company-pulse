@@ -72,6 +72,18 @@ export function CompanyProfile() {
           </ul>
         </article>
         <article className="rounded-[24px] bg-mist p-6">
+          <h2 className="text-[26px] tracking-[-0.23px]">Aliases</h2>
+          <ul className="mt-4 space-y-2 text-[15px]">
+            {profile.aliases.length === 0 ? (
+              <li className="text-slate">None recorded</li>
+            ) : (
+              profile.aliases.map((item) => (
+                <li key={item.normalized_alias}>{item.alias}</li>
+              ))
+            )}
+          </ul>
+        </article>
+        <article className="rounded-[24px] bg-mist p-6">
           <h2 className="text-[26px] tracking-[-0.23px]">Industries</h2>
           <ul className="mt-4 space-y-2 text-[15px]">
             {profile.industries.length === 0 ? (
@@ -83,6 +95,29 @@ export function CompanyProfile() {
                   <span className="text-ash"> · {item.assignment_method}</span>
                 </li>
               ))
+            )}
+          </ul>
+        </article>
+        <article className="rounded-[24px] bg-mist p-6">
+          <h2 className="text-[26px] tracking-[-0.23px]">Products and technologies</h2>
+          <ul className="mt-4 space-y-2 text-[15px]">
+            {profile.products.length === 0 && profile.technologies.length === 0 ? (
+              <li className="text-slate">None recorded</li>
+            ) : (
+              <>
+                {profile.products.map((item) => (
+                  <li key={`product-${item.product_name}`}>
+                    {item.product_name}
+                    <span className="text-ash"> · product</span>
+                  </li>
+                ))}
+                {profile.technologies.map((item) => (
+                  <li key={`tech-${item.technology_name}`}>
+                    {item.technology_name}
+                    <span className="text-ash"> · technology</span>
+                  </li>
+                ))}
+              </>
             )}
           </ul>
         </article>

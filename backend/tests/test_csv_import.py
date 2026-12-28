@@ -15,6 +15,9 @@ def test_parse_sample_csv() -> None:
     assert company.name == "Flutterwave"
     assert company.primary_domain == "flutterwave.com"
     assert company.country_code == "NG"
+    assert company.products == ["Payments"]
+    assert company.technologies == ["card"]
+    assert company.aliases == ["Flutterwave Inc"]
 
 
 def test_column_mapping_accepts_legal_name() -> None:

@@ -71,16 +71,25 @@ class CsvConnector:
         website = mapped.get("website")
         industry = mapped.get("industry")
         identifiers = {"csv": record.external_id}
+        aliases = [item.strip() for item in mapped.get("alias", "").split(";") if item.strip()]
+        products = [item.strip() for item in mapped.get("product", "").split(";") if item.strip()]
+        technologies = [
+            item.strip() for item in mapped.get("technology", "").split(";") if item.strip()
+        ]
         return NormalizedCompany(
             external_id=record.external_id,
             name=name,
             normalized_name=normalize_name(name),
+            aliases=aliases,
             description=mapped.get("description"),
             website_url=website,
             primary_domain=normalize_domain(website),
             country_code=normalize_country(mapped.get("country")),
             founded_year=parse_year(mapped.get("founded_year")),
             company_status=mapped.get("status"),
+            headquarters_location=mapped.get("headquarters_location"),
             identifiers=identifiers,
             industries=[industry] if industry else [],
+            products=products,
+            technologies=technologies,
         )

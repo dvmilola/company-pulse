@@ -45,6 +45,27 @@ class IndustryOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class AliasOut(BaseModel):
+    alias: str
+    normalized_alias: str
+
+    model_config = {"from_attributes": True}
+
+
+class ProductOut(BaseModel):
+    product_name: str
+    assignment_method: str
+
+    model_config = {"from_attributes": True}
+
+
+class TechnologyOut(BaseModel):
+    technology_name: str
+    assignment_method: str
+
+    model_config = {"from_attributes": True}
+
+
 class CompanyDetail(BaseModel):
     id: UUID
     canonical_name: str
@@ -61,6 +82,9 @@ class CompanyDetail(BaseModel):
     identifiers: list[IdentifierOut] = Field(default_factory=list)
     domains: list[DomainOut] = Field(default_factory=list)
     industries: list[IndustryOut] = Field(default_factory=list)
+    aliases: list[AliasOut] = Field(default_factory=list)
+    products: list[ProductOut] = Field(default_factory=list)
+    technologies: list[TechnologyOut] = Field(default_factory=list)
 
     model_config = {"from_attributes": True}
 

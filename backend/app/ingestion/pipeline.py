@@ -5,13 +5,16 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.connectors.base.schemas import NormalizedCompany, RawRecord
-from app.ingestion.normalize import payload_hash
-from app.ingestion.resolve import find_existing_company_id
+from app.ingestion.normalize import normalize_name, payload_hash
+from app.ingestion.resolve import find_existing_company_id, record_duplicate_candidates
 from app.models.company import Company
+from app.models.company_alias import CompanyAlias
 from app.models.company_domain import CompanyDomain
 from app.models.company_identifier import CompanyIdentifier
 from app.models.company_industry import CompanyIndustry
+from app.models.company_product import CompanyProduct
 from app.models.company_source_record import CompanySourceRecord
+from app.models.company_technology import CompanyTechnology
 from app.models.data_source import DataSource
 from app.models.ingestion_job import IngestionJob
 from app.models.ingestion_job_log import IngestionJobLog
@@ -89,12 +92,31 @@ def ingest_record(
     _upsert_identifiers(db, company.id, source_record.id, normalized)
     _upsert_domain(db, company.id, source_record.id, normalized)
     _upsert_industries(db, company.id, source, normalized)
+    _upsert_aliases(db, company.id, source_record.id, normalized)
+    _upsert_named_values(
+        db,
+        CompanyProduct,
+        company.id,
+        source_record.id,
+        normalized.products,
+        "product_name",
+    )
+    _upsert_named_values(
+        db,
+        CompanyTechnology,
+        company.id,
+        source_record.id,
+        normalized.technologies,
+        "technology_name",
+    )
+    record_duplicate_candidates(db, company, normalized)
     db.flush()
     return company
 
 
 def _create_company(normalized: NormalizedCompany, record: RawRecord) -> Company:
     mapped = record.extras.get("mapped") or {}
+    headquarters = normalized.headquarters_location or mapped.get("headquarters_location")
     return Company(
         canonical_name=normalized.name,
         normalized_name=normalized.normalized_name or normalized.name.lower(),
@@ -102,7 +124,7 @@ def _create_company(normalized: NormalizedCompany, record: RawRecord) -> Company
         website_url=normalized.website_url,
         primary_domain=normalized.primary_domain,
         country_code=normalized.country_code,
-        headquarters_location=mapped.get("headquarters_location"),
+        headquarters_location=headquarters,
         founded_year=normalized.founded_year,
         company_status=normalized.company_status,
     )
@@ -114,6 +136,7 @@ def _fill_blank_fields(
     record: RawRecord,
 ) -> None:
     mapped = record.extras.get("mapped") or {}
+    headquarters = normalized.headquarters_location or mapped.get("headquarters_location")
     if not company.description and normalized.description:
         company.description = normalized.description
     if not company.website_url and normalized.website_url:
@@ -122,8 +145,8 @@ def _fill_blank_fields(
         company.primary_domain = normalized.primary_domain
     if not company.country_code and normalized.country_code:
         company.country_code = normalized.country_code
-    if not company.headquarters_location and mapped.get("headquarters_location"):
-        company.headquarters_location = mapped.get("headquarters_location")
+    if not company.headquarters_location and headquarters:
+        company.headquarters_location = headquarters
     if company.founded_year is None and normalized.founded_year is not None:
         company.founded_year = normalized.founded_year
     if not company.company_status and normalized.company_status:
@@ -201,5 +224,63 @@ def _upsert_industries(
                     taxonomy=source.name,
                     industry_name=industry_name,
                     assignment_method="source",
+                )
+            )
+
+
+def _upsert_aliases(
+    db: Session,
+    company_id: UUID,
+    source_record_id: UUID,
+    normalized: NormalizedCompany,
+) -> None:
+    for alias in normalized.aliases:
+        cleaned = alias.strip()
+        if not cleaned:
+            continue
+        normalized_alias = normalize_name(cleaned) or cleaned.lower()
+        existing = db.scalar(
+            select(CompanyAlias).where(
+                CompanyAlias.company_id == company_id,
+                CompanyAlias.normalized_alias == normalized_alias,
+            )
+        )
+        if existing is None:
+            db.add(
+                CompanyAlias(
+                    company_id=company_id,
+                    alias=cleaned,
+                    normalized_alias=normalized_alias,
+                    source_record_id=source_record_id,
+                )
+            )
+
+
+def _upsert_named_values(
+    db: Session,
+    model: type[CompanyProduct] | type[CompanyTechnology],
+    company_id: UUID,
+    source_record_id: UUID,
+    values: list[str],
+    name_field: str,
+) -> None:
+    for value in values:
+        cleaned = value.strip()
+        if not cleaned:
+            continue
+        existing = db.scalar(
+            select(model).where(
+                model.company_id == company_id,
+                getattr(model, name_field) == cleaned,
+                model.assignment_method == "source",
+            )
+        )
+        if existing is None:
+            db.add(
+                model(
+                    company_id=company_id,
+                    source_record_id=source_record_id,
+                    assignment_method="source",
+                    **{name_field: cleaned},
                 )
             )

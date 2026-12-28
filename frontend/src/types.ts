@@ -44,6 +44,9 @@ export type CompanyDetail = {
   identifiers: { identifier_type: string; identifier_value: string; verified_status: string }[];
   domains: { domain: string; verification_status: string }[];
   industries: { taxonomy: string; industry_name: string; assignment_method: string }[];
+  aliases: { alias: string; normalized_alias: string }[];
+  products: { product_name: string; assignment_method: string }[];
+  technologies: { technology_name: string; assignment_method: string }[];
 };
 
 export type SourceRecord = {
@@ -74,5 +77,32 @@ export type IngestionLog = {
   severity: string;
   message: string;
   extra: Record<string, unknown> | null;
+  created_at: string;
+};
+
+export type IngestionMetrics = {
+  companies_total: number;
+  companies_by_source: Record<string, number>;
+  percent_with_source_record: number;
+  percent_with_domain: number;
+  percent_with_country: number;
+  percent_with_industry: number;
+  percent_with_description: number;
+  percent_domains_unverified: number;
+  pending_duplicates: number;
+  jobs_failed: number;
+  jobs_with_retries: number;
+  note: string;
+};
+
+export type DuplicateCandidate = {
+  id: string;
+  left_company_id: string;
+  right_company_id: string;
+  left_name: string;
+  right_name: string;
+  reason: string;
+  evidence: Record<string, unknown> | null;
+  status: string;
   created_at: string;
 };

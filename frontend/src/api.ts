@@ -1,8 +1,10 @@
 import type {
   CompanyDetail,
   CompanyPage,
+  DuplicateCandidate,
   IngestionJob,
   IngestionLog,
+  IngestionMetrics,
   SourceRecord,
   TokenResponse,
   User,
@@ -102,12 +104,18 @@ export function searchCompanies(params: {
   q?: string;
   country?: string;
   status?: string;
+  industry?: string;
+  product?: string;
+  technology?: string;
   page?: number;
 }) {
   const query = new URLSearchParams();
   if (params.q) query.set("q", params.q);
   if (params.country) query.set("country", params.country);
   if (params.status) query.set("status", params.status);
+  if (params.industry) query.set("industry", params.industry);
+  if (params.product) query.set("product", params.product);
+  if (params.technology) query.set("technology", params.technology);
   query.set("page", String(params.page ?? 1));
   return api<CompanyPage>(`/api/v1/companies?${query.toString()}`);
 }
@@ -124,14 +132,55 @@ export function fetchJobs() {
   return api<IngestionJob[]>("/api/v1/admin/ingestion/jobs");
 }
 
+export function fetchMetrics() {
+  return api<IngestionMetrics>("/api/v1/admin/metrics");
+}
+
+export function retryJob(id: string) {
+  return api<IngestionJob>(`/api/v1/admin/ingestion/jobs/${id}/retry`, {
+    method: "POST",
+  });
+}
+
 export function fetchJobLogs(id: string) {
   return api<IngestionLog[]>(`/api/v1/admin/ingestion/jobs/${id}/logs`);
 }
 
-export function queueWikidata(limit = 5) {
+export function queueWikidata(limit = 25) {
   return api<IngestionJob>("/api/v1/admin/ingestion/jobs", {
     method: "POST",
     body: JSON.stringify({ source: "wikidata", job_type: "seed", limit }),
+  });
+}
+
+export function queueGithub(limit = 10) {
+  return api<IngestionJob>("/api/v1/admin/ingestion/jobs", {
+    method: "POST",
+    body: JSON.stringify({ source: "github", job_type: "seed", limit }),
+  });
+}
+
+export function queueCompaniesHouse(limit = 20) {
+  return api<IngestionJob>("/api/v1/admin/ingestion/jobs", {
+    method: "POST",
+    body: JSON.stringify({ source: "companies_house", job_type: "seed", limit }),
+  });
+}
+
+export function fetchDuplicates(status = "pending") {
+  return api<DuplicateCandidate[]>(`/api/v1/admin/duplicates?status=${status}`);
+}
+
+export function acceptDuplicate(id: string, keepCompanyId: string) {
+  return api<DuplicateCandidate>(`/api/v1/admin/duplicates/${id}/accept`, {
+    method: "POST",
+    body: JSON.stringify({ keep_company_id: keepCompanyId }),
+  });
+}
+
+export function rejectDuplicate(id: string) {
+  return api<DuplicateCandidate>(`/api/v1/admin/duplicates/${id}/reject`, {
+    method: "POST",
   });
 }
 

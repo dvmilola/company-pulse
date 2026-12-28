@@ -8,20 +8,26 @@ from app.api.deps import get_current_user
 from app.core.db import get_db
 from app.ingestion.normalize import normalize_domain, normalize_name
 from app.models.company import Company
+from app.models.company_alias import CompanyAlias
 from app.models.company_domain import CompanyDomain
 from app.models.company_identifier import CompanyIdentifier
 from app.models.company_industry import CompanyIndustry
+from app.models.company_product import CompanyProduct
 from app.models.company_source_record import CompanySourceRecord
+from app.models.company_technology import CompanyTechnology
 from app.models.data_source import DataSource
 from app.models.user import User
 from app.schemas.company import (
+    AliasOut,
     CompanyDetail,
     CompanyListItem,
     CompanyPage,
     DomainOut,
     IdentifierOut,
     IndustryOut,
+    ProductOut,
     SourceRecordOut,
+    TechnologyOut,
 )
 
 router = APIRouter(prefix="/api/v1/companies", tags=["companies"])
@@ -38,13 +44,18 @@ def list_companies(
     q: str | None = None,
     country: str | None = None,
     status_filter: str | None = Query(default=None, alias="status"),
+    industry: str | None = None,
+    product: str | None = None,
+    technology: str | None = None,
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
     sort: str = Query(default="name"),
     db: Session = Depends(get_db),
     _: User = Depends(get_current_user),
 ) -> CompanyPage:
-    return _search_companies(db, q, country, status_filter, page, page_size, sort)
+    return _search_companies(
+        db, q, country, status_filter, industry, product, technology, page, page_size, sort
+    )
 
 
 @router.get("/search", response_model=CompanyPage)
@@ -52,13 +63,18 @@ def search_companies(
     q: str | None = None,
     country: str | None = None,
     status_filter: str | None = Query(default=None, alias="status"),
+    industry: str | None = None,
+    product: str | None = None,
+    technology: str | None = None,
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
     sort: str = Query(default="name"),
     db: Session = Depends(get_db),
     _: User = Depends(get_current_user),
 ) -> CompanyPage:
-    return _search_companies(db, q, country, status_filter, page, page_size, sort)
+    return _search_companies(
+        db, q, country, status_filter, industry, product, technology, page, page_size, sort
+    )
 
 
 @router.get("/{company_id}", response_model=CompanyDetail)
@@ -80,10 +96,22 @@ def get_company(
     industries = db.scalars(
         select(CompanyIndustry).where(CompanyIndustry.company_id == company.id)
     ).all()
+    aliases = db.scalars(
+        select(CompanyAlias).where(CompanyAlias.company_id == company.id)
+    ).all()
+    products = db.scalars(
+        select(CompanyProduct).where(CompanyProduct.company_id == company.id)
+    ).all()
+    technologies = db.scalars(
+        select(CompanyTechnology).where(CompanyTechnology.company_id == company.id)
+    ).all()
     detail = CompanyDetail.model_validate(company)
     detail.identifiers = [IdentifierOut.model_validate(row) for row in identifiers]
     detail.domains = [DomainOut.model_validate(row) for row in domains]
     detail.industries = [IndustryOut.model_validate(row) for row in industries]
+    detail.aliases = [AliasOut.model_validate(row) for row in aliases]
+    detail.products = [ProductOut.model_validate(row) for row in products]
+    detail.technologies = [TechnologyOut.model_validate(row) for row in technologies]
     return detail
 
 
@@ -121,6 +149,9 @@ def _search_companies(
     q: str | None,
     country: str | None,
     status_filter: str | None,
+    industry: str | None,
+    product: str | None,
+    technology: str | None,
     page: int,
     page_size: int,
     sort: str,
@@ -129,9 +160,16 @@ def _search_companies(
     if q:
         domain = normalize_domain(q)
         name = normalize_name(q) or q.lower()
+        alias_ids = select(CompanyAlias.company_id).where(
+            or_(
+                CompanyAlias.alias.ilike(f"%{q}%"),
+                CompanyAlias.normalized_alias.ilike(f"%{name}%"),
+            )
+        )
         clause = or_(
             Company.canonical_name.ilike(f"%{q}%"),
             Company.normalized_name.ilike(f"%{name}%"),
+            Company.id.in_(alias_ids),
         )
         if domain:
             clause = or_(clause, Company.primary_domain == domain)
@@ -140,6 +178,25 @@ def _search_companies(
         stmt = stmt.where(Company.country_code == country.upper())
     if status_filter:
         stmt = stmt.where(Company.company_status == status_filter)
+    else:
+        stmt = stmt.where(
+            or_(Company.company_status.is_(None), Company.company_status != "merged")
+        )
+    if industry:
+        industry_ids = select(CompanyIndustry.company_id).where(
+            CompanyIndustry.industry_name.ilike(f"%{industry}%")
+        )
+        stmt = stmt.where(Company.id.in_(industry_ids))
+    if product:
+        product_ids = select(CompanyProduct.company_id).where(
+            CompanyProduct.product_name.ilike(f"%{product}%")
+        )
+        stmt = stmt.where(Company.id.in_(product_ids))
+    if technology:
+        technology_ids = select(CompanyTechnology.company_id).where(
+            CompanyTechnology.technology_name.ilike(f"%{technology}%")
+        )
+        stmt = stmt.where(Company.id.in_(technology_ids))
 
     total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
     sort_column = SORT_COLUMNS.get(sort, Company.canonical_name)
