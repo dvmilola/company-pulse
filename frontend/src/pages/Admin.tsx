@@ -1,11 +1,29 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { fetchJobLogs, fetchJobs, queueWikidata, uploadCsv } from "../api";
+import {
+  acceptDuplicate,
+  fetchDuplicates,
+  fetchJobLogs,
+  fetchJobs,
+  fetchMetrics,
+  queueCompaniesHouse,
+  queueGithub,
+  queueWikidata,
+  rejectDuplicate,
+  retryJob,
+  uploadCsv,
+} from "../api";
 
 export function Admin() {
   const queryClient = useQueryClient();
   const [selectedJob, setSelectedJob] = useState<string | null>(null);
   const jobs = useQuery({ queryKey: ["jobs"], queryFn: fetchJobs, refetchInterval: 3000 });
+  const metrics = useQuery({ queryKey: ["metrics"], queryFn: fetchMetrics, refetchInterval: 5000 });
+  const duplicates = useQuery({
+    queryKey: ["duplicates"],
+    queryFn: () => fetchDuplicates("pending"),
+    refetchInterval: 5000,
+  });
   const logs = useQuery({
     queryKey: ["job-logs", selectedJob],
     queryFn: () => fetchJobLogs(selectedJob!),
@@ -18,8 +36,32 @@ export function Admin() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["jobs"] }),
   });
   const wikiMutation = useMutation({
-    mutationFn: () => queueWikidata(5),
+    mutationFn: () => queueWikidata(25),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["jobs"] }),
+  });
+  const githubMutation = useMutation({
+    mutationFn: () => queueGithub(10),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["jobs"] }),
+  });
+  const chMutation = useMutation({
+    mutationFn: () => queueCompaniesHouse(20),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["jobs"] }),
+  });
+  const acceptMutation = useMutation({
+    mutationFn: ({ id, keepCompanyId }: { id: string; keepCompanyId: string }) =>
+      acceptDuplicate(id, keepCompanyId),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["duplicates"] }),
+  });
+  const rejectMutation = useMutation({
+    mutationFn: rejectDuplicate,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["duplicates"] }),
+  });
+  const retryMutation = useMutation({
+    mutationFn: retryJob,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["jobs"] });
+      queryClient.invalidateQueries({ queryKey: ["metrics"] });
+    },
   });
 
   return (
@@ -28,6 +70,30 @@ export function Admin() {
       <p className="mt-3 max-w-2xl text-slate">
         Jobs are queued here. The worker has to be running or they will sit in queued.
       </p>
+      {metrics.data ? (
+        <section className="mt-8 rounded-[24px] bg-mist p-6">
+          <h2 className="text-[26px] tracking-[-0.23px]">Imported data</h2>
+          <p className="mt-2 text-[15px] text-slate">{metrics.data.note}</p>
+          <dl className="mt-4 grid gap-4 text-[15px] md:grid-cols-4">
+            <div>
+              <dt className="text-ash">Companies</dt>
+              <dd>{metrics.data.companies_total}</dd>
+            </div>
+            <div>
+              <dt className="text-ash">With domain</dt>
+              <dd>{metrics.data.percent_with_domain}%</dd>
+            </div>
+            <div>
+              <dt className="text-ash">Pending duplicates</dt>
+              <dd>{metrics.data.pending_duplicates}</dd>
+            </div>
+            <div>
+              <dt className="text-ash">Failed jobs</dt>
+              <dd>{metrics.data.jobs_failed}</dd>
+            </div>
+          </dl>
+        </section>
+      ) : null}
 
       <section className="mt-8 grid gap-6 md:grid-cols-2">
         <article className="rounded-[24px] bg-mist p-6">
@@ -51,7 +117,7 @@ export function Admin() {
         <article className="rounded-[24px] bg-mist p-6">
           <h2 className="text-[26px] tracking-[-0.23px]">Wikidata seed</h2>
           <p className="mt-2 text-[15px] text-slate">
-            Loads a short list of known Wikidata organisations through the public API.
+            Discovers organisation pages from Wikidata SPARQL, or name search if SPARQL times out. Resume is stored as a cursor.
           </p>
           <button
             type="button"
@@ -59,11 +125,49 @@ export function Admin() {
             disabled={wikiMutation.isPending}
             className="mt-4 rounded-full bg-ink px-5 py-2.5 text-[16px] text-paper disabled:opacity-60"
           >
-            {wikiMutation.isPending ? "Queueing…" : "Queue 5 records"}
+            {wikiMutation.isPending ? "Queueing…" : "Queue 25 records"}
           </button>
           {wikiMutation.error ? (
             <p className="mt-3 text-[15px] text-ink">
               {wikiMutation.error instanceof Error ? wikiMutation.error.message : "Could not queue job"}
+            </p>
+          ) : null}
+        </article>
+        <article className="rounded-[24px] bg-mist p-6">
+          <h2 className="text-[26px] tracking-[-0.23px]">GitHub organisations</h2>
+          <p className="mt-2 text-[15px] text-slate">
+            Public org search on the GitHub API. This is not a complete company list. Optional GITHUB_TOKEN raises the rate limit.
+          </p>
+          <button
+            type="button"
+            onClick={() => githubMutation.mutate()}
+            disabled={githubMutation.isPending}
+            className="mt-4 rounded-full bg-ink px-5 py-2.5 text-[16px] text-paper disabled:opacity-60"
+          >
+            {githubMutation.isPending ? "Queueing…" : "Queue 10 orgs"}
+          </button>
+          {githubMutation.error ? (
+            <p className="mt-3 text-[15px] text-ink">
+              {githubMutation.error instanceof Error ? githubMutation.error.message : "Could not queue job"}
+            </p>
+          ) : null}
+        </article>
+        <article className="rounded-[24px] bg-mist p-6">
+          <h2 className="text-[26px] tracking-[-0.23px]">Companies House</h2>
+          <p className="mt-2 text-[15px] text-slate">
+            UK register only. Needs COMPANIES_HOUSE_API_KEY. Website, products, and technologies stay empty unless the register has them.
+          </p>
+          <button
+            type="button"
+            onClick={() => chMutation.mutate()}
+            disabled={chMutation.isPending}
+            className="mt-4 rounded-full bg-ink px-5 py-2.5 text-[16px] text-paper disabled:opacity-60"
+          >
+            {chMutation.isPending ? "Queueing…" : "Queue 20 companies"}
+          </button>
+          {chMutation.error ? (
+            <p className="mt-3 text-[15px] text-ink">
+              {chMutation.error instanceof Error ? chMutation.error.message : "Could not queue job"}
             </p>
           ) : null}
         </article>
@@ -77,12 +181,14 @@ export function Admin() {
               <th className="px-5 py-3 font-normal">Status</th>
               <th className="px-5 py-3 font-normal">Processed</th>
               <th className="px-5 py-3 font-normal">Failed</th>
+              <th className="px-5 py-3 font-normal">Retries</th>
+              <th className="px-5 py-3 font-normal"></th>
             </tr>
-          </thead>
-          <tbody>
+            </thead>
+            <tbody>
             {jobs.data && jobs.data.length === 0 ? (
               <tr>
-                <td className="px-5 py-4 text-slate" colSpan={4}>
+                <td className="px-5 py-4 text-slate" colSpan={6}>
                   No jobs yet.
                 </td>
               </tr>
@@ -97,6 +203,21 @@ export function Admin() {
                 <td className="px-5 py-4">{job.status}</td>
                 <td className="px-5 py-4">{job.records_processed}</td>
                 <td className="px-5 py-4">{job.records_failed}</td>
+                <td className="px-5 py-4">{job.retry_count}</td>
+                <td className="px-5 py-4">
+                  {job.status === "failed" ? (
+                    <button
+                      type="button"
+                      className="rounded-full border border-ink px-3 py-1 text-[14px]"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        retryMutation.mutate(job.id);
+                      }}
+                    >
+                      Retry
+                    </button>
+                  ) : null}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -115,6 +236,53 @@ export function Admin() {
           </ul>
         </section>
       ) : null}
+
+      <section className="mt-10">
+        <h2 className="text-[26px] tracking-[-0.23px]">Duplicate review</h2>
+        <p className="mt-2 max-w-2xl text-[15px] text-slate">
+          Similar names stay as separate companies until an admin accepts a candidate. Accepting moves source records onto the company you keep.
+        </p>
+        <div className="mt-6 space-y-4">
+          {duplicates.data && duplicates.data.length === 0 ? (
+            <p className="text-[15px] text-slate">No pending candidates.</p>
+          ) : null}
+          {(duplicates.data ?? []).map((item) => (
+            <article key={item.id} className="rounded-[24px] bg-mist p-6">
+              <p className="text-[16px]">
+                {item.left_name} · {item.right_name}
+              </p>
+              <p className="mt-1 text-[14px] text-ash">{item.reason}</p>
+              <div className="mt-4 flex flex-wrap gap-3">
+                <button
+                  type="button"
+                  onClick={() =>
+                    acceptMutation.mutate({ id: item.id, keepCompanyId: item.left_company_id })
+                  }
+                  className="rounded-full border border-ink px-4 py-1.5 text-[15px]"
+                >
+                  Keep {item.left_name}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    acceptMutation.mutate({ id: item.id, keepCompanyId: item.right_company_id })
+                  }
+                  className="rounded-full border border-ink px-4 py-1.5 text-[15px]"
+                >
+                  Keep {item.right_name}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => rejectMutation.mutate(item.id)}
+                  className="rounded-full bg-ink px-4 py-1.5 text-[15px] text-paper"
+                >
+                  Reject
+                </button>
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
     </main>
   );
 }

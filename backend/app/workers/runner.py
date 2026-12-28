@@ -1,17 +1,57 @@
 import logging
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from uuid import UUID
 
 from sqlalchemy import select
 
 from app.core.db import SessionLocal
-from app.ingestion.jobs import run_ingestion_job
+from app.ingestion.jobs import MAX_JOB_ATTEMPTS, run_ingestion_job
 from app.models.background_job import BackgroundJob
+from app.models.ingestion_job import IngestionJob
+
+STALE_AFTER = timedelta(minutes=15)
 
 logger = logging.getLogger(__name__)
 
 
+def recover_stale_jobs() -> int:
+    db = SessionLocal()
+    recovered = 0
+    try:
+        cutoff = datetime.now(UTC) - STALE_AFTER
+        stale = db.scalars(
+            select(BackgroundJob).where(
+                BackgroundJob.status == "running",
+                BackgroundJob.locked_at.is_not(None),
+                BackgroundJob.locked_at < cutoff,
+            )
+        ).all()
+        for job in stale:
+            job.status = "queued"
+            job.locked_at = None
+            job.last_error = "recovered stale running job"
+            job.available_at = datetime.now(UTC)
+            ingestion_job_id = job.payload.get("ingestion_job_id")
+            if isinstance(ingestion_job_id, str):
+                ingestion = db.get(IngestionJob, UUID(ingestion_job_id))
+                if ingestion is not None and ingestion.status == "running":
+                    ingestion.status = "queued"
+                    ingestion.started_at = None
+                    ingestion.retry_count += 1
+                    ingestion.error_summary = "recovered stale running job"
+            recovered += 1
+        if recovered:
+            db.commit()
+        else:
+            db.rollback()
+        return recovered
+    finally:
+        db.close()
+
+
 def claim_next_job() -> BackgroundJob | None:
+    recover_stale_jobs()
     db = SessionLocal()
     try:
         job = db.scalar(
@@ -49,12 +89,15 @@ def process_job(job: BackgroundJob) -> None:
         run_ingestion_job(db, ingestion_job_id)
     except Exception as exc:
         stored = db.get(BackgroundJob, job.id)
-        if stored is not None:
+        if stored is not None and stored.status == "running":
             stored.last_error = str(exc)
-            if stored.attempts >= 3:
+            if stored.attempts >= MAX_JOB_ATTEMPTS:
                 stored.status = "failed"
             else:
                 stored.status = "queued"
+                stored.available_at = datetime.now(UTC) + timedelta(
+                    seconds=2 ** stored.attempts
+                )
             db.commit()
         raise
     finally:
