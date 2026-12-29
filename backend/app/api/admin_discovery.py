@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import require_admin
 from app.core.db import get_db
+from app.ingestion.bulk_pin import register_bulk_file
 from app.ingestion.discovery import (
     DISCOVERABLE_SOURCES,
     ENTITY_CLASSES,
@@ -16,6 +17,7 @@ from app.ingestion.discovery import (
 from app.ingestion.gleif_pin import register_local_copy
 from app.ingestion.quotas import default_targets
 from app.ingestion.source_files import SourceFileUnavailable, require_pinned_file
+from app.models.bulk_source_file import BulkSourceFile
 from app.models.company import Company
 from app.models.company_source_record import CompanySourceRecord
 from app.models.data_source import DataSource
@@ -70,13 +72,23 @@ def create_run(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="GLEIF runs are legal entities only",
         )
+    if body.source == "sec_edgar" and body.entity_class != "operating_company":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="SEC EDGAR runs are operating companies only",
+        )
 
-    pin: GleifGoldenCopyVersion | None = None
-    max_cap = 5000 if body.source == "gleif" else 1000
-    page_cap = 500 if body.source == "gleif" else 50
+    pin_path = None
+    pin_checksum = None
+    pin_url = None
+    pin_version = None
+    source_file_id = None
+    max_cap = {"gleif": 25000, "sec_edgar": 5000}.get(body.source, 1000)
+    page_cap = 500 if body.source in {"gleif", "sec_edgar"} else 50
+    max_records = max(1, min(body.max_records, max_cap))
     regional_targets = (
-        default_targets(body.regional_targets or None)
-        if body.source == "gleif"
+        default_targets(body.regional_targets or None, max_records=max_records)
+        if body.source in {"gleif", "sec_edgar"}
         else body.regional_targets
     )
     if body.source == "gleif":
@@ -85,19 +97,47 @@ def create_run(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="GLEIF runs need a registered Golden Copy version",
             )
-        pin = db.get(GleifGoldenCopyVersion, body.golden_copy_version_id)
-        if pin is None:
+        gleif_pin = db.get(GleifGoldenCopyVersion, body.golden_copy_version_id)
+        if gleif_pin is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Golden Copy version not found",
             )
         try:
-            require_pinned_file(Path(pin.local_path), pin.checksum_sha256)
+            require_pinned_file(Path(gleif_pin.local_path), gleif_pin.checksum_sha256)
         except SourceFileUnavailable as exc:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=str(exc),
             ) from exc
+        pin_path = gleif_pin.local_path
+        pin_checksum = gleif_pin.checksum_sha256
+        pin_url = gleif_pin.source_url
+        pin_version = gleif_pin.version_label
+        source_file_id = gleif_pin.id
+    elif body.source == "sec_edgar":
+        if body.bulk_file_id is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="SEC runs need a registered submissions file",
+            )
+        sec_pin = db.get(BulkSourceFile, body.bulk_file_id)
+        if sec_pin is None or sec_pin.source_name != "sec_edgar":
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="SEC submissions file not found",
+            )
+        try:
+            require_pinned_file(Path(sec_pin.local_path), sec_pin.checksum_sha256)
+        except SourceFileUnavailable as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=str(exc),
+            ) from exc
+        pin_path = sec_pin.local_path
+        pin_checksum = sec_pin.checksum_sha256
+        pin_url = sec_pin.source_url
+        pin_version = sec_pin.version_label
 
     run = DiscoveryRun(
         source_name=body.source,
@@ -117,18 +157,18 @@ def create_run(
         },
         licence_snapshot=source.licence_reference,
         attribution_snapshot=source.attribution_requirements,
-        max_records=max(1, min(body.max_records, max_cap)),
+        max_records=max_records,
         result_counts={
             "new_canonical": 0,
             "linked_source_records": 0,
             "existing_baseline": _existing_baseline(db),
         },
         created_by_id=user.id,
-        pinned_file_path=pin.local_path if pin else None,
-        pinned_file_checksum=pin.checksum_sha256 if pin else None,
-        pinned_file_url=pin.source_url if pin else None,
-        pinned_file_version=pin.version_label if pin else None,
-        source_file_id=pin.id if pin else None,
+        pinned_file_path=pin_path,
+        pinned_file_checksum=pin_checksum,
+        pinned_file_url=pin_url,
+        pinned_file_version=pin_version,
+        source_file_id=source_file_id,
     )
     db.add(run)
     db.flush()
@@ -169,6 +209,55 @@ def register_gleif_copy(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"cannot read Golden Copy: {exc}",
         ) from exc
+
+
+@router.post(
+    "/sec/versions",
+    response_model=GleifGoldenCopyOut,
+    status_code=status.HTTP_201_CREATED,
+)
+def register_sec_copy(
+    body: GleifGoldenCopyCreate,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_admin),
+) -> BulkSourceFile:
+    try:
+        return register_bulk_file(
+            db,
+            "sec_edgar",
+            body.local_path,
+            source_url=body.source_url,
+            version_label=body.version_label,
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+    except SourceFileUnavailable as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+    except OSError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"cannot read SEC submissions file: {exc}",
+        ) from exc
+
+
+@router.get("/sec/versions", response_model=list[GleifGoldenCopyOut])
+def list_sec_copies(
+    db: Session = Depends(get_db),
+    _: User = Depends(require_admin),
+) -> list[BulkSourceFile]:
+    return list(
+        db.scalars(
+            select(BulkSourceFile)
+            .where(BulkSourceFile.source_name == "sec_edgar")
+            .order_by(BulkSourceFile.downloaded_at.desc())
+        ).all()
+    )
 
 
 @router.get("/gleif/versions", response_model=list[GleifGoldenCopyOut])

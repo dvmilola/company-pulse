@@ -171,8 +171,10 @@ export function queueCompaniesHouse(limit = 20) {
   });
 }
 
-export function fetchDuplicates(status = "pending") {
-  return api<DuplicateCandidate[]>(`/api/v1/admin/duplicates?status=${status}`);
+export function fetchDuplicates(status = "pending", reason?: string) {
+  const query = new URLSearchParams({ status });
+  if (reason) query.set("reason", reason);
+  return api<DuplicateCandidate[]>(`/api/v1/admin/duplicates?${query.toString()}`);
 }
 
 export function acceptDuplicate(id: string, keepCompanyId: string) {
@@ -200,6 +202,7 @@ export function createDiscoveryRun(body: {
   page_size?: number;
   regional_targets?: Record<string, number>;
   golden_copy_version_id?: string;
+  bulk_file_id?: string;
 }) {
   return api<DiscoveryRun>("/api/v1/admin/discovery/runs", {
     method: "POST",
@@ -217,6 +220,21 @@ export function registerGleifCopy(body: {
   version_label?: string;
 }) {
   return api<GleifGoldenCopy>("/api/v1/admin/discovery/gleif/versions", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export function fetchSecVersions() {
+  return api<GleifGoldenCopy[]>("/api/v1/admin/discovery/sec/versions");
+}
+
+export function registerSecCopy(body: {
+  local_path: string;
+  source_url?: string;
+  version_label?: string;
+}) {
+  return api<GleifGoldenCopy>("/api/v1/admin/discovery/sec/versions", {
     method: "POST",
     body: JSON.stringify(body),
   });

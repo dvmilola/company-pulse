@@ -7,6 +7,7 @@ import {
   fetchDuplicates,
   fetchGleifVersions,
   fetchJobLogs,
+  fetchSecVersions,
   fetchJobs,
   fetchMetrics,
   ingestDiscoveryRun,
@@ -15,6 +16,7 @@ import {
   queueGithub,
   queueWikidata,
   registerGleifCopy,
+  registerSecCopy,
   rejectDuplicate,
   resumeDiscoveryRun,
   retryJob,
@@ -27,6 +29,9 @@ export function Admin() {
   const [countryScope, setCountryScope] = useState("");
   const [gleifPath, setGleifPath] = useState("");
   const [gleifVersionId, setGleifVersionId] = useState("");
+  const [secPath, setSecPath] = useState("");
+  const [secVersionId, setSecVersionId] = useState("");
+  const [duplicateReason, setDuplicateReason] = useState("");
   const jobs = useQuery({ queryKey: ["jobs"], queryFn: fetchJobs, refetchInterval: 3000 });
   const metrics = useQuery({ queryKey: ["metrics"], queryFn: fetchMetrics, refetchInterval: 5000 });
   const runs = useQuery({
@@ -38,9 +43,13 @@ export function Admin() {
     queryKey: ["gleif-versions"],
     queryFn: fetchGleifVersions,
   });
+  const secVersions = useQuery({
+    queryKey: ["sec-versions"],
+    queryFn: fetchSecVersions,
+  });
   const duplicates = useQuery({
-    queryKey: ["duplicates"],
-    queryFn: () => fetchDuplicates("pending"),
+    queryKey: ["duplicates", duplicateReason],
+    queryFn: () => fetchDuplicates("pending", duplicateReason || undefined),
     refetchInterval: 5000,
   });
   const logs = useQuery({
@@ -113,6 +122,25 @@ export function Admin() {
         source: "gleif",
         entity_class: "legal_entity",
         golden_copy_version_id: selectedGleifVersion,
+        max_records: 25000,
+        page_size: 200,
+      }),
+    onSuccess: invalidateRuns,
+  });
+  const registerSec = useMutation({
+    mutationFn: () => registerSecCopy({ local_path: secPath.trim() }),
+    onSuccess: (version) => {
+      setSecVersionId(version.id);
+      queryClient.invalidateQueries({ queryKey: ["sec-versions"] });
+    },
+  });
+  const selectedSecVersion = secVersionId || secVersions.data?.[0]?.id || "";
+  const startSecRun = useMutation({
+    mutationFn: () =>
+      createDiscoveryRun({
+        source: "sec_edgar",
+        entity_class: "operating_company",
+        bulk_file_id: selectedSecVersion,
         max_records: 5000,
         page_size: 200,
       }),
@@ -123,7 +151,7 @@ export function Admin() {
   const ingestRun = useMutation({
     mutationFn: (id: string) => {
       const run = runs.data?.find((item) => item.id === id);
-      return ingestDiscoveryRun(id, run?.source_name === "gleif" ? 50 : 10);
+      return ingestDiscoveryRun(id, run?.source_name === "gleif" || run?.source_name === "sec_edgar" ? 50 : 10);
     },
     onSuccess: invalidateRuns,
   });
@@ -174,9 +202,10 @@ export function Admin() {
         <div className="mt-6 rounded-[20px] bg-paper p-4">
           <h3 className="text-[18px]">GLEIF legal entities</h3>
           <p className="mt-2 max-w-2xl text-[15px] text-slate">
-            Pin a Golden Copy that is already on this machine, then stage up to 5,000 legal
+            Pin a Golden Copy that is already on this machine, then stage up to 25,000 legal
             entities. CompanyPulse does not download the full GLEIF file here. These rows stay
-            legal entities; they are not operating companies.
+            legal entities; they are not operating companies. Regional targets scale with the
+            run cap. Africa remains a target, not a floor.
           </p>
           <div className="mt-4 flex flex-wrap items-end gap-3">
             <label className="text-[15px]">
@@ -220,13 +249,71 @@ export function Admin() {
             disabled={startGleifRun.isPending || !selectedGleifVersion}
             className="mt-4 rounded-full bg-ink px-5 py-2.5 text-[16px] text-paper disabled:opacity-60"
           >
-            {startGleifRun.isPending ? "Starting…" : "Start GLEIF run (5,000 legal entities)"}
+            {startGleifRun.isPending ? "Starting…" : "Start GLEIF run (25,000 legal entities)"}
           </button>
           {registerGleif.error || startGleifRun.error ? (
             <p className="mt-3 text-[15px] text-ink">
               {(registerGleif.error instanceof Error && registerGleif.error.message) ||
                 (startGleifRun.error instanceof Error && startGleifRun.error.message) ||
                 "Could not start GLEIF run"}
+            </p>
+          ) : null}
+        </div>
+        <div className="mt-6 rounded-[20px] bg-paper p-4">
+          <h3 className="text-[18px]">SEC EDGAR issuers</h3>
+          <p className="mt-2 max-w-2xl text-[15px] text-slate">
+            Pin a local submissions zip. This is US public issuers, not a census of US companies.
+            Rows are operating companies. CompanyPulse does not download submissions.zip here.
+          </p>
+          <div className="mt-4 flex flex-wrap items-end gap-3">
+            <label className="text-[15px]">
+              <span className="mb-1 block text-ash">Local submissions path</span>
+              <input
+                value={secPath}
+                onChange={(event) => setSecPath(event.target.value)}
+                placeholder="/data/bulk/submissions.zip"
+                className="min-w-[280px] rounded-[16px] border border-line bg-paper px-4 py-2 text-[15px]"
+              />
+            </label>
+            <button
+              type="button"
+              onClick={() => registerSec.mutate()}
+              disabled={registerSec.isPending || !secPath.trim()}
+              className="rounded-full border border-ink px-5 py-2.5 text-[16px] disabled:opacity-60"
+            >
+              {registerSec.isPending ? "Pinning…" : "Pin submissions file"}
+            </button>
+          </div>
+          {(secVersions.data ?? []).length > 0 ? (
+            <label className="mt-4 block text-[15px]">
+              <span className="mb-1 block text-ash">Pinned version</span>
+              <select
+                value={selectedSecVersion}
+                onChange={(event) => setSecVersionId(event.target.value)}
+                className="rounded-[16px] border border-line bg-paper px-4 py-2 text-[15px]"
+              >
+                <option value="">Select a version</option>
+                {(secVersions.data ?? []).map((version) => (
+                  <option key={version.id} value={version.id}>
+                    {version.version_label} · {version.checksum_sha256.slice(0, 12)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+          <button
+            type="button"
+            onClick={() => startSecRun.mutate()}
+            disabled={startSecRun.isPending || !selectedSecVersion}
+            className="mt-4 rounded-full bg-ink px-5 py-2.5 text-[16px] text-paper disabled:opacity-60"
+          >
+            {startSecRun.isPending ? "Starting…" : "Start SEC run"}
+          </button>
+          {registerSec.error || startSecRun.error ? (
+            <p className="mt-3 text-[15px] text-ink">
+              {(registerSec.error instanceof Error && registerSec.error.message) ||
+                (startSecRun.error instanceof Error && startSecRun.error.message) ||
+                "Could not start SEC run"}
             </p>
           ) : null}
         </div>
@@ -293,7 +380,9 @@ export function Admin() {
                   className="rounded-full bg-ink px-3 py-1 text-[14px] text-paper"
                   onClick={() => ingestRun.mutate(run.id)}
                 >
-                  {run.source_name === "gleif" ? "Ingest next 50" : "Ingest next 10"}
+                  {run.source_name === "gleif" || run.source_name === "sec_edgar"
+                    ? "Ingest next 50"
+                    : "Ingest next 10"}
                 </button>
               </div>
             </article>
@@ -446,8 +535,21 @@ export function Admin() {
       <section className="mt-10">
         <h2 className="text-[26px] tracking-[-0.23px]">Duplicate review</h2>
         <p className="mt-2 max-w-2xl text-[15px] text-slate">
-          Similar names stay as separate companies until an admin accepts a candidate. Accepting moves source records onto the company you keep.
+          Similar names stay as separate companies until an admin accepts a candidate. Accepting moves source records onto the company you keep. Filtering does not merge anything.
         </p>
+        <label className="mt-4 block text-[15px]">
+          <span className="mb-1 block text-ash">Reason</span>
+          <select
+            value={duplicateReason}
+            onChange={(event) => setDuplicateReason(event.target.value)}
+            className="rounded-[16px] border border-line bg-paper px-4 py-2 text-[15px]"
+          >
+            <option value="">All pending</option>
+            <option value="name_and_country">name_and_country</option>
+            <option value="alias_and_country">alias_and_country</option>
+            <option value="verified_domain">verified_domain</option>
+          </select>
+        </label>
         <div className="mt-6 space-y-4">
           {duplicates.data && duplicates.data.length === 0 ? (
             <p className="text-[15px] text-slate">No pending candidates.</p>

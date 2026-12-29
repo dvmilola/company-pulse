@@ -18,14 +18,14 @@ router = APIRouter(prefix="/api/v1/admin/duplicates", tags=["admin"])
 @router.get("", response_model=list[DuplicateCandidateOut])
 def list_duplicates(
     status_filter: str = Query(default="pending", alias="status"),
+    reason: str | None = None,
     db: Session = Depends(get_db),
     _: User = Depends(require_admin),
 ) -> list[DuplicateCandidateOut]:
-    rows = db.scalars(
-        select(DuplicateCandidate)
-        .where(DuplicateCandidate.status == status_filter)
-        .order_by(DuplicateCandidate.created_at.desc())
-    ).all()
+    stmt = select(DuplicateCandidate).where(DuplicateCandidate.status == status_filter)
+    if reason:
+        stmt = stmt.where(DuplicateCandidate.reason == reason)
+    rows = db.scalars(stmt.order_by(DuplicateCandidate.created_at.desc())).all()
     return [_to_out(db, row) for row in rows]
 
 

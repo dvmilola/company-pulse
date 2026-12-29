@@ -100,6 +100,31 @@ export function CompanyProfile() {
           </ul>
         </article>
         <article className="rounded-[24px] bg-mist p-6">
+          <h2 className="text-[26px] tracking-[-0.23px]">Parent legal entities</h2>
+          <ul className="mt-4 space-y-2 text-[15px]">
+            {(profile.relationships ?? []).length === 0 ? (
+              <li className="text-slate">None recorded</li>
+            ) : (
+              profile.relationships.map((item) => (
+                <li key={`${item.relationship_type}-${item.related_lei}`}>
+                  {item.relationship_type.replace("_", " ")} · LEI {item.related_lei}
+                  {item.related_company_id ? (
+                    <>
+                      {" "}
+                      ·{" "}
+                      <Link to={`/companies/${item.related_company_id}`} className="underline">
+                        linked company
+                      </Link>
+                    </>
+                  ) : (
+                    <span className="text-ash"> · parent not ingested yet</span>
+                  )}
+                </li>
+              ))
+            )}
+          </ul>
+        </article>
+        <article className="rounded-[24px] bg-mist p-6">
           <h2 className="text-[26px] tracking-[-0.23px]">Products and technologies</h2>
           <ul className="mt-4 space-y-2 text-[15px]">
             {profile.products.length === 0 && profile.technologies.length === 0 ? (

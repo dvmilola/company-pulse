@@ -1,4 +1,4 @@
-LEI,Entity.LegalName,Entity.LegalJurisdiction,Entity.LegalAddress.Country,Entity.LegalAddress.City,Entity.HeadquartersAddress.Country,Entity.HeadquartersAddress.City,Entity.EntityStatus,Registration.RegistrationStatus,Entity.EntityCreationDate
+LEI,Entity.LegalName,Entity.LegalJurisdiction,Entity.LegalAddress.Country,Entity.LegalAddress.City,Entity.HeadquartersAddress.Country,Entity.HeadquartersAddress.City,Entity.EntityStatus,Registration.RegistrationStatus,Entity.EntityCreationDate,Entity.DirectParent.LEI,Entity.UltimateParent.LEI
 5493001NG00000000001,Lagos Payments Ltd,NG,NG,Lagos,NG,Lagos,ACTIVE,ISSUED,2016-03-01
 5493001NG00000000002,Abuja Holdings Plc,NG,NG,Abuja,NG,Abuja,ACTIVE,ISSUED,2011-08-12
 5493001NG00000000003,Port Harcourt Energy Ltd,NG,NG,Port Harcourt,NG,Port Harcourt,ACTIVE,ISSUED,2009-01-20
@@ -6,8 +6,8 @@ LEI,Entity.LegalName,Entity.LegalJurisdiction,Entity.LegalAddress.Country,Entity
 5493001KE00000000005,Mombasa Logistics Ltd,KE,KE,Mombasa,KE,Mombasa,ACTIVE,ISSUED,2018-11-02
 5493001GH00000000006,Accra Mining Ltd,GH,GH,Accra,GH,Accra,ACTIVE,ISSUED,2012-04-18
 5493001ZA00000000007,Cape Town Retail Pty,ZA,ZA,Cape Town,ZA,Cape Town,ACTIVE,ISSUED,1998-07-30
-5493001US00000000008,Delaware Holdings LLC,US-DE,US,Wilmington,US,Wilmington,ACTIVE,ISSUED,2001-02-14
-5493001US00000000009,New York Services Inc,US-NY,US,New York,US,New York,ACTIVE,ISSUED,1995-09-01
+5493001US00000000008,Delaware Holdings LLC,US-DE,US,Wilmington,US,Wilmington,ACTIVE,ISSUED,2001-02-14,,
+5493001US00000000009,New York Services Inc,US-NY,US,New York,US,New York,ACTIVE,ISSUED,1995-09-01,5493001US00000000008,5493001US00000000008
 5493001US00000000010,California Software Inc,US-CA,US,San Francisco,US,San Francisco,ACTIVE,ISSUED,2010-06-21
 5493001US00000000011,Texas Energy Corp,US-TX,US,Houston,US,Houston,ACTIVE,ISSUED,2007-12-05
 5493001GB00000000012,London Capital Ltd,GB-ENG,GB,London,GB,London,ACTIVE,ISSUED,1992-03-11

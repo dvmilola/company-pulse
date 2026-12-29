@@ -2,8 +2,17 @@ from pathlib import Path
 
 import pytest
 
-from app.ingestion.source_files import SourceFileUnavailable, require_pinned_file, sha256_file
-from app.ingestion.quotas import DEFAULT_REGIONAL_TARGETS, redistribute_unused
+from app.ingestion.quotas import (
+    DEFAULT_REGIONAL_TARGETS,
+    default_targets,
+    redistribute_unused,
+    region_for_country,
+)
+from app.ingestion.source_files import (
+    SourceFileUnavailable,
+    require_pinned_file,
+    sha256_file,
+)
 
 
 def test_require_pinned_file_accepts_matching_checksum(tmp_path: Path) -> None:
@@ -31,3 +40,18 @@ def test_unused_african_target_redistributes() -> None:
     )
     assert extras["americas"] == 400
     assert extras["africa"] == 0
+
+
+def test_more_jurisdictions_map_to_regions() -> None:
+    assert region_for_country("BW") == "africa"
+    assert region_for_country("TH") == "asia_pacific"
+    assert region_for_country("UY") == "americas"
+    assert region_for_country("PT") == "europe"
+
+
+def test_default_targets_scale_with_25k_cap() -> None:
+    targets = default_targets(max_records=25000)
+    assert targets["africa"] == 4000
+    assert sum(targets.values()) == 25000
+    custom = default_targets({"africa": 10}, max_records=25000)
+    assert custom["africa"] == 10

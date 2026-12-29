@@ -21,6 +21,8 @@ def test_company_tables_exist() -> None:
         "company_technologies",
         "duplicate_candidates",
         "ingestion_cursors",
+        "company_relationships",
+        "bulk_source_files",
     }
     assert expected.issubset(tables)
 
@@ -39,3 +41,5 @@ def test_seeded_sources() -> None:
     assert sources["csv"] is True
     assert sources["github"] is True
     assert sources["companies_house"] is True
+    assert sources["gleif"] is True
+    assert sources["sec_edgar"] is True

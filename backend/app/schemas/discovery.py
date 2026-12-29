@@ -15,6 +15,7 @@ class DiscoveryRunCreate(BaseModel):
     max_records: int = 25
     page_size: int = 25
     golden_copy_version_id: UUID | None = None
+    bulk_file_id: UUID | None = None
     include_inactive: bool = False
 
 

@@ -49,6 +49,11 @@ export type CompanyDetail = {
   aliases: { alias: string; normalized_alias: string }[];
   products: { product_name: string; assignment_method: string }[];
   technologies: { technology_name: string; assignment_method: string }[];
+  relationships: {
+    relationship_type: string;
+    related_lei: string;
+    related_company_id: string | null;
+  }[];
 };
 
 export type SourceRecord = {

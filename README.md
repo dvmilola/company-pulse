@@ -71,7 +71,8 @@ The UI is at `http://localhost:5173`. Vite proxies `/api` to the local FastAPI p
 - `GET /api/v1/companies?q=` searches ingested companies
 - `POST /api/v1/admin/discovery/runs` starts a scoped discovery run with its own cursor
 - `POST /api/v1/admin/discovery/gleif/versions` pins a local GLEIF Golden Copy by path and SHA-256
-- A GLEIF discovery run can stage up to 5,000 legal entities from that pinned file. It does not download the Golden Copy itself.
+- A GLEIF discovery run can stage up to 25,000 legal entities from that pinned file. It does not download the Golden Copy itself.
+- `POST /api/v1/admin/discovery/sec/versions` pins a local SEC submissions zip. Those rows are operating companies, not legal entities.
 
 Tests use the `companypulse_test` database, not the live `companypulse` database.
 

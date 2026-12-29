@@ -40,7 +40,17 @@ Missing Wikidata fields do not mean the company lacks that attribute in the real
 - Stored raw record: the Golden Copy row as JSON. A later file version becomes a new observation on the same LEI identity.
 - Identifier: `lei` = 20-character LEI. Country comes from `Entity.LegalJurisdiction` (first two letters) or the legal/headquarters address country.
 - Entity type: `legal_entity`. Website, products, and technologies stay empty.
-- Limits: admin-triggered. Default regional targets for a 5,000-record run are Africa 800, Americas 1,500, Europe 1,500, Asia-Pacific 1,000, other 200. Unused target redistributes to regions that still have eligible rows. Inactive rows are skipped unless the run sets `include_inactive`.
+- Limits: admin-triggered. Default regional targets for a 5,000-record run are Africa 800, Americas 1,500, Europe 1,500, Asia-Pacific 1,000, other 200. A 25,000-record run scales those targets. Unused target redistributes to regions that still have eligible rows. Inactive rows are skipped unless the run sets `include_inactive`. Direct and ultimate parent LEIs are stored as relationship facts when the Golden Copy row has them.
+
+## SEC EDGAR
+
+- Coverage: US public issuers and some foreign issuers that file with the SEC. This is not a census of US companies.
+- Auth: none for a local submissions zip. Live `data.sec.gov` requires a User-Agent and is capped at about 10 requests per second. Bulk ingest does not call that API.
+- Pin: register a local zip or JSON directory. The run stores SHA-256 and fails if the file changes.
+- Stored raw record: the CIK submissions JSON.
+- Identifier: `cik` (10-digit) and `ticker` when the file has one. Country is `US` for US state addresses. Website stays empty unless the file has a URL, which this slice does not map.
+- Entity type: `operating_company`. SIC description is stored as an industry when present.
+- Licence: US government work, public domain. Attribution stays on the source row.
 
 ## Companies House
 

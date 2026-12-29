@@ -67,6 +67,14 @@ class TechnologyOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class RelationshipOut(BaseModel):
+    relationship_type: str
+    related_lei: str
+    related_company_id: UUID | None
+
+    model_config = {"from_attributes": True}
+
+
 class CompanyDetail(BaseModel):
     id: UUID
     canonical_name: str
@@ -87,6 +95,7 @@ class CompanyDetail(BaseModel):
     aliases: list[AliasOut] = Field(default_factory=list)
     products: list[ProductOut] = Field(default_factory=list)
     technologies: list[TechnologyOut] = Field(default_factory=list)
+    relationships: list[RelationshipOut] = Field(default_factory=list)
 
     model_config = {"from_attributes": True}
 

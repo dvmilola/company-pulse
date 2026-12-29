@@ -13,6 +13,7 @@ from app.models.company_domain import CompanyDomain
 from app.models.company_identifier import CompanyIdentifier
 from app.models.company_industry import CompanyIndustry
 from app.models.company_product import CompanyProduct
+from app.models.company_relationship import CompanyRelationship
 from app.models.company_source_record import CompanySourceRecord
 from app.models.company_technology import CompanyTechnology
 from app.models.data_source import DataSource
@@ -26,6 +27,7 @@ from app.schemas.company import (
     IdentifierOut,
     IndustryOut,
     ProductOut,
+    RelationshipOut,
     SourceRecordOut,
     TechnologyOut,
 )
@@ -127,6 +129,9 @@ def get_company(
     technologies = db.scalars(
         select(CompanyTechnology).where(CompanyTechnology.company_id == company.id)
     ).all()
+    relationships = db.scalars(
+        select(CompanyRelationship).where(CompanyRelationship.company_id == company.id)
+    ).all()
     detail = CompanyDetail.model_validate(company)
     detail.identifiers = [IdentifierOut.model_validate(row) for row in identifiers]
     detail.domains = [DomainOut.model_validate(row) for row in domains]
@@ -134,6 +139,7 @@ def get_company(
     detail.aliases = [AliasOut.model_validate(row) for row in aliases]
     detail.products = [ProductOut.model_validate(row) for row in products]
     detail.technologies = [TechnologyOut.model_validate(row) for row in technologies]
+    detail.relationships = [RelationshipOut.model_validate(row) for row in relationships]
     return detail
 
 
