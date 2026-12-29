@@ -55,3 +55,9 @@ def test_default_targets_scale_with_25k_cap() -> None:
     assert sum(targets.values()) == 25000
     custom = default_targets({"africa": 10}, max_records=25000)
     assert custom["africa"] == 10
+
+
+def test_default_targets_scale_with_100k_cap() -> None:
+    targets = default_targets(max_records=100000)
+    assert targets["africa"] == 16000
+    assert sum(targets.values()) == 100000

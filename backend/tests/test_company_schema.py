@@ -23,6 +23,7 @@ def test_company_tables_exist() -> None:
         "ingestion_cursors",
         "company_relationships",
         "bulk_source_files",
+        "gleif_copy_lei_hashes",
     }
     assert expected.issubset(tables)
 

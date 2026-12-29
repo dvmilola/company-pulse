@@ -202,6 +202,7 @@ export function createDiscoveryRun(body: {
   page_size?: number;
   regional_targets?: Record<string, number>;
   golden_copy_version_id?: string;
+  prior_golden_copy_version_id?: string;
   bulk_file_id?: string;
 }) {
   return api<DiscoveryRun>("/api/v1/admin/discovery/runs", {

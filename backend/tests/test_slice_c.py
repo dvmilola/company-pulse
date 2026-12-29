@@ -137,6 +137,8 @@ def test_sec_submissions_zip_ingests_operating_companies(tmp_path: Path, monkeyp
     zip_path = tmp_path / "submissions.zip"
     cik_a = f"{uuid4().int % 10**10:010d}"
     cik_b = f"{(uuid4().int + 1) % 10**10:010d}"
+    ticker_a = f"A{uuid4().hex[:4].upper()}"
+    ticker_b = f"B{uuid4().hex[:4].upper()}"
     with zipfile.ZipFile(zip_path, "w") as archive:
         archive.writestr(
             f"CIK{cik_a}.json",
@@ -144,7 +146,7 @@ def test_sec_submissions_zip_ingests_operating_companies(tmp_path: Path, monkeyp
                 {
                     "cik": cik_a,
                     "name": f"Fixture Issuer {cik_a[-4:]}",
-                    "tickers": ["FIXA"],
+                    "tickers": [ticker_a],
                     "sic": "7372",
                     "sicDescription": "Prepackaged Software",
                     "addresses": {
@@ -159,7 +161,7 @@ def test_sec_submissions_zip_ingests_operating_companies(tmp_path: Path, monkeyp
                 {
                     "cik": cik_b,
                     "name": f"Fixture Filer {cik_b[-4:]}",
-                    "tickers": ["FIXB"],
+                    "tickers": [ticker_b],
                     "sicDescription": "Commercial Banks",
                     "addresses": {
                         "business": {"city": "Austin", "stateOrCountry": "TX"}

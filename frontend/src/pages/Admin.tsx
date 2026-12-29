@@ -29,6 +29,7 @@ export function Admin() {
   const [countryScope, setCountryScope] = useState("");
   const [gleifPath, setGleifPath] = useState("");
   const [gleifVersionId, setGleifVersionId] = useState("");
+  const [gleifPriorVersionId, setGleifPriorVersionId] = useState("");
   const [secPath, setSecPath] = useState("");
   const [secVersionId, setSecVersionId] = useState("");
   const [duplicateReason, setDuplicateReason] = useState("");
@@ -122,7 +123,8 @@ export function Admin() {
         source: "gleif",
         entity_class: "legal_entity",
         golden_copy_version_id: selectedGleifVersion,
-        max_records: 25000,
+        prior_golden_copy_version_id: gleifPriorVersionId || undefined,
+        max_records: 100000,
         page_size: 200,
       }),
     onSuccess: invalidateRuns,
@@ -160,7 +162,9 @@ export function Admin() {
     <main className="mx-auto max-w-[1200px] px-6 py-10">
       <h1 className="text-[44px] leading-[1.3] tracking-[-0.66px]">Ingestion</h1>
       <p className="mt-3 max-w-2xl text-slate">
-        Jobs are queued here. The worker has to be running or they will sit in queued.
+        Jobs are queued here. The worker has to be running or they will sit in queued. A
+        second worker is another <code>python -m app.workers</code> process; jobs are
+        claimed with SKIP LOCKED so two processes do not take the same job.
       </p>
       {metrics.data ? (
         <section className="mt-8 rounded-[24px] bg-mist p-6">
@@ -202,10 +206,12 @@ export function Admin() {
         <div className="mt-6 rounded-[20px] bg-paper p-4">
           <h3 className="text-[18px]">GLEIF legal entities</h3>
           <p className="mt-2 max-w-2xl text-[15px] text-slate">
-            Pin a Golden Copy that is already on this machine, then stage up to 25,000 legal
-            entities. CompanyPulse does not download the full GLEIF file here. These rows stay
-            legal entities; they are not operating companies. Regional targets scale with the
-            run cap. Africa remains a target, not a floor.
+            Pin a Golden Copy that is already on this machine, then stage up to 100,000 legal
+            entities. Optionally pick a prior pin: unchanged LEIs are skipped, changed LEIs are
+            restaged, and LEIs missing from the new file are not deleted. CompanyPulse does
+            not download the full GLEIF file here. These rows stay legal entities; they are
+            not operating companies. Regional targets scale with the run cap. Africa remains a
+            target, not a floor.
           </p>
           <div className="mt-4 flex flex-wrap items-end gap-3">
             <label className="text-[15px]">
@@ -227,21 +233,45 @@ export function Admin() {
             </button>
           </div>
           {(gleifVersions.data ?? []).length > 0 ? (
-            <label className="mt-4 block text-[15px]">
-              <span className="mb-1 block text-ash">Pinned version</span>
-              <select
-                value={selectedGleifVersion}
-                onChange={(event) => setGleifVersionId(event.target.value)}
-                className="rounded-[16px] border border-line bg-paper px-4 py-2 text-[15px]"
-              >
-                <option value="">Select a version</option>
-                {(gleifVersions.data ?? []).map((version) => (
-                  <option key={version.id} value={version.id}>
-                    {version.version_label} · {version.checksum_sha256.slice(0, 12)}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <>
+              <label className="mt-4 block text-[15px]">
+                <span className="mb-1 block text-ash">Pinned version</span>
+                <select
+                  value={selectedGleifVersion}
+                  onChange={(event) => {
+                    setGleifVersionId(event.target.value);
+                    if (gleifPriorVersionId === event.target.value) {
+                      setGleifPriorVersionId("");
+                    }
+                  }}
+                  className="rounded-[16px] border border-line bg-paper px-4 py-2 text-[15px]"
+                >
+                  <option value="">Select a version</option>
+                  {(gleifVersions.data ?? []).map((version) => (
+                    <option key={version.id} value={version.id}>
+                      {version.version_label} · {version.checksum_sha256.slice(0, 12)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="mt-4 block text-[15px]">
+                <span className="mb-1 block text-ash">Prior version (delta, optional)</span>
+                <select
+                  value={gleifPriorVersionId}
+                  onChange={(event) => setGleifPriorVersionId(event.target.value)}
+                  className="rounded-[16px] border border-line bg-paper px-4 py-2 text-[15px]"
+                >
+                  <option value="">None — stage from this pin</option>
+                  {(gleifVersions.data ?? [])
+                    .filter((version) => version.id !== selectedGleifVersion)
+                    .map((version) => (
+                      <option key={version.id} value={version.id}>
+                        {version.version_label} · {version.checksum_sha256.slice(0, 12)}
+                      </option>
+                    ))}
+                </select>
+              </label>
+            </>
           ) : null}
           <button
             type="button"
@@ -249,7 +279,11 @@ export function Admin() {
             disabled={startGleifRun.isPending || !selectedGleifVersion}
             className="mt-4 rounded-full bg-ink px-5 py-2.5 text-[16px] text-paper disabled:opacity-60"
           >
-            {startGleifRun.isPending ? "Starting…" : "Start GLEIF run (25,000 legal entities)"}
+            {startGleifRun.isPending
+              ? "Starting…"
+              : gleifPriorVersionId
+                ? "Start GLEIF delta (100,000 legal entities)"
+                : "Start GLEIF run (100,000 legal entities)"}
           </button>
           {registerGleif.error || startGleifRun.error ? (
             <p className="mt-3 text-[15px] text-ink">
@@ -355,6 +389,7 @@ export function Admin() {
               <p className="mt-1 text-[14px] text-ash">
                 new canonical {String(run.result_counts.new_canonical ?? 0)} · linked{" "}
                 {String(run.result_counts.linked_source_records ?? 0)}
+                {run.prior_source_file_id ? " · delta" : ""}
               </p>
               <div className="mt-3 flex flex-wrap gap-2">
                 {run.status !== "paused" && run.status !== "completed" && run.status !== "failed" ? (

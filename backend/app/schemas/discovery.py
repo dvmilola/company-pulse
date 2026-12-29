@@ -15,6 +15,7 @@ class DiscoveryRunCreate(BaseModel):
     max_records: int = 25
     page_size: int = 25
     golden_copy_version_id: UUID | None = None
+    prior_golden_copy_version_id: UUID | None = None
     bulk_file_id: UUID | None = None
     include_inactive: bool = False
 
@@ -59,6 +60,7 @@ class DiscoveryRunOut(BaseModel):
     failed: int
     result_counts: dict[str, Any]
     pinned_file_version: str | None
+    prior_source_file_id: UUID | None = None
     error_summary: str | None
     created_at: datetime
     updated_at: datetime

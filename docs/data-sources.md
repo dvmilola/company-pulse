@@ -40,7 +40,7 @@ Missing Wikidata fields do not mean the company lacks that attribute in the real
 - Stored raw record: the Golden Copy row as JSON. A later file version becomes a new observation on the same LEI identity.
 - Identifier: `lei` = 20-character LEI. Country comes from `Entity.LegalJurisdiction` (first two letters) or the legal/headquarters address country.
 - Entity type: `legal_entity`. Website, products, and technologies stay empty.
-- Limits: admin-triggered. Default regional targets for a 5,000-record run are Africa 800, Americas 1,500, Europe 1,500, Asia-Pacific 1,000, other 200. A 25,000-record run scales those targets. Unused target redistributes to regions that still have eligible rows. Inactive rows are skipped unless the run sets `include_inactive`. Direct and ultimate parent LEIs are stored as relationship facts when the Golden Copy row has them.
+- Limits: admin-triggered. Default regional targets for a 5,000-record run are Africa 800, Americas 1,500, Europe 1,500, Asia-Pacific 1,000, other 200. A 25,000- or 100,000-record run scales those targets. Unused target redistributes to regions that still have eligible rows. Inactive rows are skipped unless the run sets `include_inactive`. Direct and ultimate parent LEIs are stored as relationship facts when the Golden Copy row has them. A delta run against a prior pin hashes Golden Copy rows once per version; unchanged LEIs do not consume quota.
 
 ## SEC EDGAR
 

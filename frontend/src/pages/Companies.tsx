@@ -31,7 +31,8 @@ export function Companies() {
     <main className="mx-auto max-w-[1200px] px-6 py-10">
       <h1 className="text-[44px] leading-[1.3] tracking-[-0.66px]">Companies</h1>
       <p className="mt-3 max-w-2xl text-slate">
-        Search by name, alias, or domain. Filters only match values stored from sources.
+        Search imported records by name, alias, or domain. This is not a global company
+        census. Filters only match values stored from sources.
       </p>
 
       <form onSubmit={onSearch} className="mt-8 grid gap-3 md:grid-cols-[1fr_repeat(5,minmax(0,140px))_auto]">

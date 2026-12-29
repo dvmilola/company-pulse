@@ -83,7 +83,8 @@ def create_run(
     pin_url = None
     pin_version = None
     source_file_id = None
-    max_cap = {"gleif": 25000, "sec_edgar": 5000}.get(body.source, 1000)
+    prior_source_file_id = None
+    max_cap = {"gleif": 100000, "sec_edgar": 5000}.get(body.source, 1000)
     page_cap = 500 if body.source in {"gleif", "sec_edgar"} else 50
     max_records = max(1, min(body.max_records, max_cap))
     regional_targets = (
@@ -115,6 +116,26 @@ def create_run(
         pin_url = gleif_pin.source_url
         pin_version = gleif_pin.version_label
         source_file_id = gleif_pin.id
+        if body.prior_golden_copy_version_id is not None:
+            if body.prior_golden_copy_version_id == gleif_pin.id:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="prior Golden Copy version must differ from the run pin",
+                )
+            prior = db.get(GleifGoldenCopyVersion, body.prior_golden_copy_version_id)
+            if prior is None:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="prior Golden Copy version not found",
+                )
+            try:
+                require_pinned_file(Path(prior.local_path), prior.checksum_sha256)
+            except SourceFileUnavailable as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=str(exc),
+                ) from exc
+            prior_source_file_id = prior.id
     elif body.source == "sec_edgar":
         if body.bulk_file_id is None:
             raise HTTPException(
@@ -169,6 +190,7 @@ def create_run(
         pinned_file_url=pin_url,
         pinned_file_version=pin_version,
         source_file_id=source_file_id,
+        prior_source_file_id=prior_source_file_id,
     )
     db.add(run)
     db.flush()

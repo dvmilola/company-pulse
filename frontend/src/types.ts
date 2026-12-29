@@ -122,6 +122,7 @@ export type DiscoveryRun = {
   failed: number;
   result_counts: Record<string, unknown>;
   pinned_file_version: string | null;
+  prior_source_file_id: string | null;
   error_summary: string | null;
   created_at: string;
   updated_at: string;

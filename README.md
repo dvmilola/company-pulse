@@ -52,6 +52,8 @@ source .venv/bin/activate
 python -m app.workers
 ```
 
+A second worker is the same command in another terminal. Jobs are claimed with `FOR UPDATE SKIP LOCKED`, so two processes will not take the same job.
+
 In a third terminal, start the UI:
 
 ```bash
@@ -68,10 +70,10 @@ The UI is at `http://localhost:5173`. Vite proxies `/api` to the local FastAPI p
 - The first registered account is an admin, so a local install has someone who can run ingestion later
 - `POST /api/v1/admin/ingestion/csv` queues a CSV import
 - `POST /api/v1/admin/ingestion/jobs` queues a Wikidata ingest
-- `GET /api/v1/companies?q=` searches ingested companies
+- `GET /api/v1/companies?q=` searches imported records by name, alias, or domain (`ILIKE`). Trigram indexes speed that up; they do not rank results or claim global coverage.
 - `POST /api/v1/admin/discovery/runs` starts a scoped discovery run with its own cursor
 - `POST /api/v1/admin/discovery/gleif/versions` pins a local GLEIF Golden Copy by path and SHA-256
-- A GLEIF discovery run can stage up to 25,000 legal entities from that pinned file. It does not download the Golden Copy itself.
+- A GLEIF discovery run can stage up to 100,000 legal entities from that pinned file. Pass `prior_golden_copy_version_id` to skip unchanged LEIs against an earlier pin. It does not download the Golden Copy itself.
 - `POST /api/v1/admin/discovery/sec/versions` pins a local SEC submissions zip. Those rows are operating companies, not legal entities.
 
 Tests use the `companypulse_test` database, not the live `companypulse` database.
