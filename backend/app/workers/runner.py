@@ -1,4 +1,5 @@
 import logging
+import os
 import time
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
@@ -114,6 +115,7 @@ def process_job(job: BackgroundJob) -> None:
 
 
 def run_forever(poll_seconds: float = 2.0) -> None:
+    logger.info("worker pid %s claiming jobs with SKIP LOCKED", os.getpid())
     while True:
         job = claim_next_job()
         if job is None:
