@@ -5,6 +5,7 @@ import {
   createDiscoveryRun,
   fetchDiscoveryRuns,
   fetchDuplicates,
+  fetchGleifVersions,
   fetchJobLogs,
   fetchJobs,
   fetchMetrics,
@@ -13,6 +14,7 @@ import {
   queueCompaniesHouse,
   queueGithub,
   queueWikidata,
+  registerGleifCopy,
   rejectDuplicate,
   resumeDiscoveryRun,
   retryJob,
@@ -23,12 +25,18 @@ export function Admin() {
   const queryClient = useQueryClient();
   const [selectedJob, setSelectedJob] = useState<string | null>(null);
   const [countryScope, setCountryScope] = useState("");
+  const [gleifPath, setGleifPath] = useState("");
+  const [gleifVersionId, setGleifVersionId] = useState("");
   const jobs = useQuery({ queryKey: ["jobs"], queryFn: fetchJobs, refetchInterval: 3000 });
   const metrics = useQuery({ queryKey: ["metrics"], queryFn: fetchMetrics, refetchInterval: 5000 });
   const runs = useQuery({
     queryKey: ["discovery-runs"],
     queryFn: fetchDiscoveryRuns,
     refetchInterval: 3000,
+  });
+  const gleifVersions = useQuery({
+    queryKey: ["gleif-versions"],
+    queryFn: fetchGleifVersions,
   });
   const duplicates = useQuery({
     queryKey: ["duplicates"],
@@ -91,10 +99,32 @@ export function Admin() {
       }),
     onSuccess: invalidateRuns,
   });
+  const registerGleif = useMutation({
+    mutationFn: () => registerGleifCopy({ local_path: gleifPath.trim() }),
+    onSuccess: (version) => {
+      setGleifVersionId(version.id);
+      queryClient.invalidateQueries({ queryKey: ["gleif-versions"] });
+    },
+  });
+  const selectedGleifVersion = gleifVersionId || gleifVersions.data?.[0]?.id || "";
+  const startGleifRun = useMutation({
+    mutationFn: () =>
+      createDiscoveryRun({
+        source: "gleif",
+        entity_class: "legal_entity",
+        golden_copy_version_id: selectedGleifVersion,
+        max_records: 5000,
+        page_size: 200,
+      }),
+    onSuccess: invalidateRuns,
+  });
   const pauseRun = useMutation({ mutationFn: pauseDiscoveryRun, onSuccess: invalidateRuns });
   const resumeRun = useMutation({ mutationFn: resumeDiscoveryRun, onSuccess: invalidateRuns });
   const ingestRun = useMutation({
-    mutationFn: (id: string) => ingestDiscoveryRun(id, 10),
+    mutationFn: (id: string) => {
+      const run = runs.data?.find((item) => item.id === id);
+      return ingestDiscoveryRun(id, run?.source_name === "gleif" ? 50 : 10);
+    },
     onSuccess: invalidateRuns,
   });
 
@@ -138,9 +168,68 @@ export function Admin() {
       <section className="mt-8 rounded-[24px] bg-mist p-6">
         <h2 className="text-[26px] tracking-[-0.23px]">Discovery runs</h2>
         <p className="mt-2 max-w-2xl text-[15px] text-slate">
-          A run has its own cursor. Pause and resume stay on the last Wikidata id, not a global
-          offset. This is not GLEIF and does not count toward 5,000 legal entities.
+          A run has its own cursor. Pause and resume stay on the last Wikidata id or Golden Copy
+          row, not a global offset. Wikidata runs do not count toward 5,000 legal entities.
         </p>
+        <div className="mt-6 rounded-[20px] bg-paper p-4">
+          <h3 className="text-[18px]">GLEIF legal entities</h3>
+          <p className="mt-2 max-w-2xl text-[15px] text-slate">
+            Pin a Golden Copy that is already on this machine, then stage up to 5,000 legal
+            entities. CompanyPulse does not download the full GLEIF file here. These rows stay
+            legal entities; they are not operating companies.
+          </p>
+          <div className="mt-4 flex flex-wrap items-end gap-3">
+            <label className="text-[15px]">
+              <span className="mb-1 block text-ash">Local Golden Copy path</span>
+              <input
+                value={gleifPath}
+                onChange={(event) => setGleifPath(event.target.value)}
+                placeholder="/data/bulk/lei-golden-copy.csv"
+                className="min-w-[280px] rounded-[16px] border border-line bg-paper px-4 py-2 text-[15px]"
+              />
+            </label>
+            <button
+              type="button"
+              onClick={() => registerGleif.mutate()}
+              disabled={registerGleif.isPending || !gleifPath.trim()}
+              className="rounded-full border border-ink px-5 py-2.5 text-[16px] disabled:opacity-60"
+            >
+              {registerGleif.isPending ? "Pinning…" : "Pin Golden Copy"}
+            </button>
+          </div>
+          {(gleifVersions.data ?? []).length > 0 ? (
+            <label className="mt-4 block text-[15px]">
+              <span className="mb-1 block text-ash">Pinned version</span>
+              <select
+                value={selectedGleifVersion}
+                onChange={(event) => setGleifVersionId(event.target.value)}
+                className="rounded-[16px] border border-line bg-paper px-4 py-2 text-[15px]"
+              >
+                <option value="">Select a version</option>
+                {(gleifVersions.data ?? []).map((version) => (
+                  <option key={version.id} value={version.id}>
+                    {version.version_label} · {version.checksum_sha256.slice(0, 12)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+          <button
+            type="button"
+            onClick={() => startGleifRun.mutate()}
+            disabled={startGleifRun.isPending || !selectedGleifVersion}
+            className="mt-4 rounded-full bg-ink px-5 py-2.5 text-[16px] text-paper disabled:opacity-60"
+          >
+            {startGleifRun.isPending ? "Starting…" : "Start GLEIF run (5,000 legal entities)"}
+          </button>
+          {registerGleif.error || startGleifRun.error ? (
+            <p className="mt-3 text-[15px] text-ink">
+              {(registerGleif.error instanceof Error && registerGleif.error.message) ||
+                (startGleifRun.error instanceof Error && startGleifRun.error.message) ||
+                "Could not start GLEIF run"}
+            </p>
+          ) : null}
+        </div>
         <div className="mt-4 flex flex-wrap items-end gap-3">
           <label className="text-[15px]">
             <span className="mb-1 block text-ash">Country codes</span>
@@ -170,10 +259,15 @@ export function Admin() {
             <article key={run.id} className="rounded-[20px] bg-paper p-4">
               <p className="text-[16px]">
                 {run.source_name} · {run.status} · staged {run.staged} / {run.max_records}
+                {run.pinned_file_version ? ` · ${run.pinned_file_version}` : ""}
               </p>
               <p className="mt-1 text-[14px] text-ash">
                 examined {run.examined} · ingested {run.ingested} · skipped {run.skipped} · failed{" "}
                 {run.failed}
+              </p>
+              <p className="mt-1 text-[14px] text-ash">
+                new canonical {String(run.result_counts.new_canonical ?? 0)} · linked{" "}
+                {String(run.result_counts.linked_source_records ?? 0)}
               </p>
               <div className="mt-3 flex flex-wrap gap-2">
                 {run.status !== "paused" && run.status !== "completed" && run.status !== "failed" ? (
@@ -199,7 +293,7 @@ export function Admin() {
                   className="rounded-full bg-ink px-3 py-1 text-[14px] text-paper"
                   onClick={() => ingestRun.mutate(run.id)}
                 >
-                  Ingest next 10
+                  {run.source_name === "gleif" ? "Ingest next 50" : "Ingest next 10"}
                 </button>
               </div>
             </article>

@@ -34,6 +34,8 @@ Normalisation writes a second copy of names, domains, countries, and years. The 
 
 GitHub and Companies House connectors are enabled. GitHub uses the public REST API. Companies House uses the official register API and requires `COMPANIES_HOUSE_API_KEY`.
 
+GLEIF bulk ingest reads a pinned local Golden Copy CSV. The run stores the file path, SHA-256, version label, and licence. If the file is missing or the checksum changes, the run fails instead of reading a different file. Staging applies regional quota targets (Africa is a target, not a floor). Unused quota redistributes on a second file pass. Ingest reads the staged row payload; it does not call the live GLEIF API. GLEIF rows are `legal_entity`. The 5,000-record target is 5,000 ingested GLEIF legal entities (`new_canonical + linked`), not operating companies.
+
 ## Entity resolution in v1
 
 Auto-link only on:

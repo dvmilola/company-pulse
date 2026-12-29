@@ -122,6 +122,17 @@ export type DiscoveryRun = {
   updated_at: string;
 };
 
+export type GleifGoldenCopy = {
+  id: string;
+  version_label: string;
+  source_url: string | null;
+  checksum_sha256: string;
+  downloaded_at: string;
+  licence: string;
+  byte_size: number;
+  local_path: string;
+};
+
 export type DuplicateCandidate = {
   id: string;
   left_company_id: string;

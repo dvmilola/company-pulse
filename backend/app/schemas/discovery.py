@@ -14,6 +14,27 @@ class DiscoveryRunCreate(BaseModel):
     query: str | None = None
     max_records: int = 25
     page_size: int = 25
+    golden_copy_version_id: UUID | None = None
+    include_inactive: bool = False
+
+
+class GleifGoldenCopyCreate(BaseModel):
+    local_path: str
+    source_url: str | None = None
+    version_label: str | None = None
+
+
+class GleifGoldenCopyOut(BaseModel):
+    id: UUID
+    version_label: str
+    source_url: str | None
+    checksum_sha256: str
+    downloaded_at: datetime
+    licence: str
+    byte_size: int
+    local_path: str
+
+    model_config = {"from_attributes": True}
 
 
 class DiscoveryIngestRequest(BaseModel):

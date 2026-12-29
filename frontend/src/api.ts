@@ -3,6 +3,7 @@ import type {
   CompanyPage,
   DuplicateCandidate,
   DiscoveryRun,
+  GleifGoldenCopy,
   IngestionJob,
   IngestionLog,
   IngestionMetrics,
@@ -196,8 +197,26 @@ export function createDiscoveryRun(body: {
   entity_class: string;
   country_codes?: string[];
   max_records?: number;
+  page_size?: number;
+  regional_targets?: Record<string, number>;
+  golden_copy_version_id?: string;
 }) {
   return api<DiscoveryRun>("/api/v1/admin/discovery/runs", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export function fetchGleifVersions() {
+  return api<GleifGoldenCopy[]>("/api/v1/admin/discovery/gleif/versions");
+}
+
+export function registerGleifCopy(body: {
+  local_path: string;
+  source_url?: string;
+  version_label?: string;
+}) {
+  return api<GleifGoldenCopy>("/api/v1/admin/discovery/gleif/versions", {
     method: "POST",
     body: JSON.stringify(body),
   });

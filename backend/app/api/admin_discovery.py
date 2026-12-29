@@ -1,7 +1,8 @@
+from pathlib import Path
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import require_admin
@@ -12,15 +13,23 @@ from app.ingestion.discovery import (
     enqueue_discovery_run,
     enqueue_ingest_batch,
 )
+from app.ingestion.gleif_pin import register_local_copy
+from app.ingestion.quotas import default_targets
+from app.ingestion.source_files import SourceFileUnavailable, require_pinned_file
+from app.models.company import Company
+from app.models.company_source_record import CompanySourceRecord
 from app.models.data_source import DataSource
 from app.models.discovery_candidate import DiscoveryCandidate
 from app.models.discovery_run import DiscoveryRun
+from app.models.gleif_golden_copy import GleifGoldenCopyVersion
 from app.models.user import User
 from app.schemas.discovery import (
     DiscoveryCandidateOut,
     DiscoveryIngestRequest,
     DiscoveryRunCreate,
     DiscoveryRunOut,
+    GleifGoldenCopyCreate,
+    GleifGoldenCopyOut,
 )
 
 router = APIRouter(prefix="/api/v1/admin/discovery", tags=["admin"])
@@ -56,6 +65,40 @@ def create_run(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="COMPANIES_HOUSE_API_KEY is not set",
             )
+    if body.source == "gleif" and body.entity_class != "legal_entity":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="GLEIF runs are legal entities only",
+        )
+
+    pin: GleifGoldenCopyVersion | None = None
+    max_cap = 5000 if body.source == "gleif" else 1000
+    page_cap = 500 if body.source == "gleif" else 50
+    regional_targets = (
+        default_targets(body.regional_targets or None)
+        if body.source == "gleif"
+        else body.regional_targets
+    )
+    if body.source == "gleif":
+        if body.golden_copy_version_id is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="GLEIF runs need a registered Golden Copy version",
+            )
+        pin = db.get(GleifGoldenCopyVersion, body.golden_copy_version_id)
+        if pin is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Golden Copy version not found",
+            )
+        try:
+            require_pinned_file(Path(pin.local_path), pin.checksum_sha256)
+        except SourceFileUnavailable as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=str(exc),
+            ) from exc
+
     run = DiscoveryRun(
         source_name=body.source,
         job_type="discover",
@@ -63,22 +106,83 @@ def create_run(
         scope={
             "country_codes": [code.upper() for code in body.country_codes],
             "country_quotas": body.country_quotas,
-            "regional_targets": body.regional_targets,
+            "regional_targets": regional_targets,
             "entity_class": body.entity_class,
             "query": body.query,
+            "include_inactive": body.include_inactive,
         },
-        cursor_state={"page_size": max(1, min(body.page_size, 50))},
+        cursor_state={
+            "page_size": max(1, min(body.page_size, page_cap)),
+            "row_number": 0,
+        },
         licence_snapshot=source.licence_reference,
         attribution_snapshot=source.attribution_requirements,
-        max_records=max(1, min(body.max_records, 1000)),
-        result_counts={"new_canonical": 0, "linked_source_records": 0},
+        max_records=max(1, min(body.max_records, max_cap)),
+        result_counts={
+            "new_canonical": 0,
+            "linked_source_records": 0,
+            "existing_baseline": _existing_baseline(db),
+        },
         created_by_id=user.id,
+        pinned_file_path=pin.local_path if pin else None,
+        pinned_file_checksum=pin.checksum_sha256 if pin else None,
+        pinned_file_url=pin.source_url if pin else None,
+        pinned_file_version=pin.version_label if pin else None,
+        source_file_id=pin.id if pin else None,
     )
     db.add(run)
     db.flush()
     enqueue_discovery_run(db, run)
     db.refresh(run)
     return run
+
+
+@router.post(
+    "/gleif/versions",
+    response_model=GleifGoldenCopyOut,
+    status_code=status.HTTP_201_CREATED,
+)
+def register_gleif_copy(
+    body: GleifGoldenCopyCreate,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_admin),
+) -> GleifGoldenCopyVersion:
+    try:
+        return register_local_copy(
+            db,
+            body.local_path,
+            source_url=body.source_url,
+            version_label=body.version_label,
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+    except SourceFileUnavailable as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+    except OSError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"cannot read Golden Copy: {exc}",
+        ) from exc
+
+
+@router.get("/gleif/versions", response_model=list[GleifGoldenCopyOut])
+def list_gleif_copies(
+    db: Session = Depends(get_db),
+    _: User = Depends(require_admin),
+) -> list[GleifGoldenCopyVersion]:
+    return list(
+        db.scalars(
+            select(GleifGoldenCopyVersion).order_by(
+                GleifGoldenCopyVersion.downloaded_at.desc()
+            )
+        ).all()
+    )
 
 
 @router.get("/runs", response_model=list[DiscoveryRunOut])
@@ -176,3 +280,25 @@ def _run(db: Session, run_id: UUID) -> DiscoveryRun:
     if run is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="run not found")
     return run
+
+
+def _existing_baseline(db: Session) -> dict[str, int]:
+    companies_total = db.scalar(select(func.count()).select_from(Company)) or 0
+    legal_entities = db.scalar(
+        select(func.count())
+        .select_from(Company)
+        .where(Company.entity_type == "legal_entity")
+    ) or 0
+    gleif = db.scalar(select(DataSource).where(DataSource.name == "gleif"))
+    gleif_records = 0
+    if gleif is not None:
+        gleif_records = db.scalar(
+            select(func.count())
+            .select_from(CompanySourceRecord)
+            .where(CompanySourceRecord.data_source_id == gleif.id)
+        ) or 0
+    return {
+        "companies_total": int(companies_total),
+        "legal_entities": int(legal_entities),
+        "gleif_source_records": int(gleif_records),
+    }

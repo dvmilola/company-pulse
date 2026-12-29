@@ -32,6 +32,16 @@ Missing Wikidata fields do not mean the company lacks that attribute in the real
 - Technologies come from org topics. Founded year is left empty.
 - Licence: GitHub API terms.
 
+## GLEIF
+
+- Coverage: legal entities that obtained an LEI. This is not a census of companies in any country, and it is not CAC/BRS/CIPC coverage for African firms.
+- Auth: none. Bulk ingest uses a local Golden Copy CSV, not `api.gleif.org`.
+- Pin: register a local path. CompanyPulse stores version label, source URL, SHA-256, downloaded_at, licence (CC0), byte size, and path. A run is pinned to that checksum. Pause/resume re-opens the same file.
+- Stored raw record: the Golden Copy row as JSON. A later file version becomes a new observation on the same LEI identity.
+- Identifier: `lei` = 20-character LEI. Country comes from `Entity.LegalJurisdiction` (first two letters) or the legal/headquarters address country.
+- Entity type: `legal_entity`. Website, products, and technologies stay empty.
+- Limits: admin-triggered. Default regional targets for a 5,000-record run are Africa 800, Americas 1,500, Europe 1,500, Asia-Pacific 1,000, other 200. Unused target redistributes to regions that still have eligible rows. Inactive rows are skipped unless the run sets `include_inactive`.
+
 ## Companies House
 
 - Coverage: the UK register only.
