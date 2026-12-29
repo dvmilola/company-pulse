@@ -1,4 +1,5 @@
 from app.models.background_job import BackgroundJob
+from app.models.bulk_source_file import BulkSourceFile
 from app.models.company import Company
 from app.models.company_alias import CompanyAlias
 from app.models.company_domain import CompanyDomain
@@ -6,6 +7,7 @@ from app.models.company_field_fact import CompanyFieldFact
 from app.models.company_identifier import CompanyIdentifier
 from app.models.company_industry import CompanyIndustry
 from app.models.company_product import CompanyProduct
+from app.models.company_relationship import CompanyRelationship
 from app.models.company_source_observation import CompanySourceObservation
 from app.models.company_source_record import CompanySourceRecord
 from app.models.company_technology import CompanyTechnology
@@ -22,6 +24,7 @@ from app.models.user import User
 
 __all__ = [
     "BackgroundJob",
+    "BulkSourceFile",
     "Company",
     "CompanyAlias",
     "CompanyDomain",
@@ -29,6 +32,7 @@ __all__ = [
     "CompanyIdentifier",
     "CompanyIndustry",
     "CompanyProduct",
+    "CompanyRelationship",
     "CompanySourceObservation",
     "CompanySourceRecord",
     "CompanyTechnology",
