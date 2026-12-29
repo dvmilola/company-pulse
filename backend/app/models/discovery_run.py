@@ -36,6 +36,9 @@ class DiscoveryRun(Base):
     source_file_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("gleif_golden_copy_versions.id")
     )
+    prior_source_file_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("gleif_golden_copy_versions.id")
+    )
     error_summary: Mapped[str | None] = mapped_column(Text)
     created_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(

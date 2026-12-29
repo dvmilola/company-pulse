@@ -14,8 +14,9 @@ from app.models.company_technology import CompanyTechnology
 from app.models.data_source import DataSource
 from app.models.discovery_candidate import DiscoveryCandidate
 from app.models.discovery_run import DiscoveryRun
-from app.models.gleif_golden_copy import GleifGoldenCopyVersion
 from app.models.duplicate_candidate import DuplicateCandidate
+from app.models.gleif_copy_lei_hash import GleifCopyLeiHash
+from app.models.gleif_golden_copy import GleifGoldenCopyVersion
 from app.models.ingestion_cursor import IngestionCursor
 from app.models.ingestion_job import IngestionJob
 from app.models.ingestion_job_log import IngestionJobLog
@@ -39,8 +40,9 @@ __all__ = [
     "DataSource",
     "DiscoveryCandidate",
     "DiscoveryRun",
-    "GleifGoldenCopyVersion",
     "DuplicateCandidate",
+    "GleifCopyLeiHash",
+    "GleifGoldenCopyVersion",
     "IngestionCursor",
     "IngestionJob",
     "IngestionJobLog",
