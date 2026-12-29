@@ -63,6 +63,84 @@ def unused_quota(target: int, actual: int) -> int:
     return max(0, target - actual)
 
 
+class QuotaBook:
+    def __init__(
+        self,
+        regional_targets: dict[str, int],
+        max_records: int,
+        actuals: dict[str, int] | None = None,
+        extras: dict[str, int] | None = None,
+        quota_skipped: dict[str, int] | None = None,
+        phase: str = "fill",
+        staged: int = 0,
+    ) -> None:
+        self.targets = dict(regional_targets)
+        self.max_records = max_records
+        self.actuals = {region: int(actuals.get(region, 0)) for region in regional_targets} if actuals else {
+            region: 0 for region in regional_targets
+        }
+        self.extras = {region: int(extras.get(region, 0)) for region in regional_targets} if extras else {
+            region: 0 for region in regional_targets
+        }
+        self.quota_skipped = (
+            {region: int(quota_skipped.get(region, 0)) for region in regional_targets}
+            if quota_skipped
+            else {region: 0 for region in regional_targets}
+        )
+        self.phase = phase
+        self.staged = staged
+
+    def cap_for(self, region: str) -> int:
+        return self.targets.get(region, 0) + self.extras.get(region, 0)
+
+    def allow(self, country_code: str | None) -> bool:
+        if self.staged >= self.max_records:
+            return False
+        region = region_for_country(country_code)
+        return self.actuals.get(region, 0) < self.cap_for(region)
+
+    def take(self, country_code: str | None) -> str:
+        region = region_for_country(country_code)
+        self.actuals[region] = self.actuals.get(region, 0) + 1
+        self.staged += 1
+        return region
+
+    def note_quota_skip(self, country_code: str | None) -> None:
+        region = region_for_country(country_code)
+        self.quota_skipped[region] = self.quota_skipped.get(region, 0) + 1
+
+    def begin_redistribution(self) -> bool:
+        extras = redistribute_unused(self.targets, self.actuals, self.quota_skipped)
+        added = sum(extras.values())
+        if added <= 0 or self.staged >= self.max_records:
+            return False
+        for region, extra in extras.items():
+            self.extras[region] = self.extras.get(region, 0) + extra
+        self.phase = "redistribute"
+        for region in self.quota_skipped:
+            self.quota_skipped[region] = 0
+        return True
+
+    def snapshot(self) -> dict[str, object]:
+        return {
+            "phase": self.phase,
+            "staged": self.staged,
+            "actuals": self.actuals,
+            "extras": self.extras,
+            "quota_skipped": self.quota_skipped,
+            "targets": self.targets,
+        }
+
+
+def default_targets(overrides: dict[str, int] | None = None) -> dict[str, int]:
+    targets = dict(DEFAULT_REGIONAL_TARGETS)
+    if overrides:
+        for key, value in overrides.items():
+            if key in targets and isinstance(value, int) and value >= 0:
+                targets[key] = value
+    return targets
+
+
 def redistribute_unused(
     regional_targets: dict[str, int],
     regional_actuals: dict[str, int],

@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     jwt_refresh_days: int = 7
     github_token: str | None = None
     companies_house_api_key: str | None = None
+    gleif_cache_dir: str = "data/bulk"
 
 
 settings = Settings()

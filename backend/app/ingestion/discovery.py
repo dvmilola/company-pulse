@@ -6,9 +6,12 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.connectors.base.schemas import RawRecord
 from app.connectors.companies_house.connector import CompaniesHouseConnector
 from app.connectors.github.connector import GitHubConnector
+from app.connectors.gleif.connector import GleifConnector
 from app.connectors.wikidata.connector import WikidataConnector
+from app.ingestion.gleif_bulk import stage_gleif_page
 from app.ingestion.pipeline import ingest_record, log_job
 from app.ingestion.resolve import find_existing_company_id
 from app.ingestion.source_files import SourceFileUnavailable, require_pinned_file
@@ -28,6 +31,7 @@ DISCOVERABLE_SOURCES = {
     "wikidata": WikidataConnector,
     "github": GitHubConnector,
     "companies_house": CompaniesHouseConnector,
+    "gleif": GleifConnector,
 }
 
 
@@ -102,12 +106,27 @@ def _discover_page(db: Session, run: DiscoveryRun) -> None:
     run.updated_at = datetime.now(UTC)
     db.commit()
 
-    cursor = dict(run.cursor_state or {})
     remaining = max(0, run.max_records - run.staged)
     if remaining <= 0:
         run.status = "completed"
         db.commit()
         return
+
+    if run.source_name == "gleif":
+        stage_gleif_page(db, run)
+        if run.status == "queued":
+            db.add(
+                BackgroundJob(
+                    job_type="discovery",
+                    payload={"discovery_run_id": str(run.id), "action": "discover"},
+                    status="queued",
+                    attempts=0,
+                )
+            )
+        db.commit()
+        return
+
+    cursor = dict(run.cursor_state or {})
     cursor["limit"] = min(remaining, int(cursor.get("page_size") or 25))
     page = asyncio.run(connector_cls().discover(run.scope or {}, cursor))
     run.examined += len(page.external_ids)
@@ -210,7 +229,7 @@ def _ingest_batch(db: Session, run: DiscoveryRun, limit: int) -> None:
         db.commit()
         try:
             existing_id = None
-            record = asyncio.run(connector.fetch(candidate.external_id))
+            record = _record_for_candidate(connector, candidate)
             if isinstance(connector, WikidataConnector) and not connector.looks_like_organisation(
                 record
             ):
@@ -220,7 +239,9 @@ def _ingest_batch(db: Session, run: DiscoveryRun, limit: int) -> None:
                 db.commit()
                 continue
             normalized = connector.normalize(record)
-            if isinstance(entity_class, str) and entity_class in ENTITY_CLASSES:
+            if run.source_name == "gleif":
+                normalized.entity_type = "legal_entity"
+            elif isinstance(entity_class, str) and entity_class in ENTITY_CLASSES:
                 normalized.entity_type = entity_class
             existing_id = find_existing_company_id(
                 db, source, record.external_id, normalized
@@ -252,6 +273,30 @@ def _ingest_batch(db: Session, run: DiscoveryRun, limit: int) -> None:
     counts = dict(run.result_counts or {})
     counts["new_canonical"] = new_canonical
     counts["linked_source_records"] = linked
+    by_country = dict(counts.get("by_country") or {})
+    for candidate in candidates:
+        if candidate.status == "ingested" and candidate.country_code:
+            code = candidate.country_code
+            by_country[code] = int(by_country.get(code) or 0) + 1
+    counts["by_country"] = by_country
+    if run.source_name == "gleif":
+        counts["by_entity_type"] = {"legal_entity": run.ingested}
     run.result_counts = counts
     run.updated_at = datetime.now(UTC)
     db.commit()
+
+
+def _record_for_candidate(connector: object, candidate: DiscoveryCandidate) -> RawRecord:
+    hint = candidate.raw_hint or {}
+    payload = hint.get("payload") if isinstance(hint, dict) else None
+    if isinstance(payload, dict):
+        extras = hint.get("extras") if isinstance(hint.get("extras"), dict) else {}
+        return RawRecord(
+            external_id=candidate.external_id,
+            payload=payload,
+            extras=extras if isinstance(extras, dict) else {},
+        )
+    fetch = getattr(connector, "fetch", None)
+    if fetch is None:
+        raise RuntimeError(f"no payload for {candidate.external_id}")
+    return asyncio.run(fetch(candidate.external_id))
