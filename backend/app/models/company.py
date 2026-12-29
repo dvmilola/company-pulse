@@ -20,6 +20,7 @@ class Company(Base):
     headquarters_location: Mapped[str | None] = mapped_column(String(255))
     founded_year: Mapped[int | None] = mapped_column(Integer)
     company_status: Mapped[str | None] = mapped_column(String(64), index=True)
+    entity_type: Mapped[str] = mapped_column(String(64), default="unknown", index=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

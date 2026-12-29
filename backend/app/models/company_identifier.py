@@ -1,6 +1,6 @@
 import uuid
 
-from sqlalchemy import ForeignKey, String, UniqueConstraint
+from sqlalchemy import ForeignKey, Index, String, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base
@@ -9,11 +9,12 @@ from app.core.db import Base
 class CompanyIdentifier(Base):
     __tablename__ = "company_identifiers"
     __table_args__ = (
-        UniqueConstraint(
+        Index(
+            "uq_company_identifiers_type_value_jurisdiction",
             "identifier_type",
             "identifier_value",
-            "issuing_jurisdiction",
-            name="uq_company_identifiers_type_value_jurisdiction",
+            text("COALESCE(issuing_jurisdiction, '')"),
+            unique=True,
         ),
     )
 

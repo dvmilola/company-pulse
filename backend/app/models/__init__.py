@@ -2,12 +2,16 @@ from app.models.background_job import BackgroundJob
 from app.models.company import Company
 from app.models.company_alias import CompanyAlias
 from app.models.company_domain import CompanyDomain
+from app.models.company_field_fact import CompanyFieldFact
 from app.models.company_identifier import CompanyIdentifier
 from app.models.company_industry import CompanyIndustry
 from app.models.company_product import CompanyProduct
+from app.models.company_source_observation import CompanySourceObservation
 from app.models.company_source_record import CompanySourceRecord
 from app.models.company_technology import CompanyTechnology
 from app.models.data_source import DataSource
+from app.models.discovery_candidate import DiscoveryCandidate
+from app.models.discovery_run import DiscoveryRun
 from app.models.duplicate_candidate import DuplicateCandidate
 from app.models.ingestion_cursor import IngestionCursor
 from app.models.ingestion_job import IngestionJob
@@ -20,12 +24,16 @@ __all__ = [
     "Company",
     "CompanyAlias",
     "CompanyDomain",
+    "CompanyFieldFact",
     "CompanyIdentifier",
     "CompanyIndustry",
     "CompanyProduct",
+    "CompanySourceObservation",
     "CompanySourceRecord",
     "CompanyTechnology",
     "DataSource",
+    "DiscoveryCandidate",
+    "DiscoveryRun",
     "DuplicateCandidate",
     "IngestionCursor",
     "IngestionJob",

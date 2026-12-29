@@ -38,3 +38,10 @@ class CompanySourceRecord(Base):
     ingestion_job_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("ingestion_jobs.id"), index=True
     )
+    latest_observation_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey(
+            "company_source_observations.id",
+            use_alter=True,
+            name="fk_source_records_latest_observation",
+        )
+    )
