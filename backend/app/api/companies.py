@@ -47,6 +47,7 @@ def list_companies(
     industry: str | None = None,
     product: str | None = None,
     technology: str | None = None,
+    entity_type: str | None = None,
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
     sort: str = Query(default="name"),
@@ -54,7 +55,17 @@ def list_companies(
     _: User = Depends(get_current_user),
 ) -> CompanyPage:
     return _search_companies(
-        db, q, country, status_filter, industry, product, technology, page, page_size, sort
+        db,
+        q,
+        country,
+        status_filter,
+        industry,
+        product,
+        technology,
+        entity_type,
+        page,
+        page_size,
+        sort,
     )
 
 
@@ -66,6 +77,7 @@ def search_companies(
     industry: str | None = None,
     product: str | None = None,
     technology: str | None = None,
+    entity_type: str | None = None,
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
     sort: str = Query(default="name"),
@@ -73,7 +85,17 @@ def search_companies(
     _: User = Depends(get_current_user),
 ) -> CompanyPage:
     return _search_companies(
-        db, q, country, status_filter, industry, product, technology, page, page_size, sort
+        db,
+        q,
+        country,
+        status_filter,
+        industry,
+        product,
+        technology,
+        entity_type,
+        page,
+        page_size,
+        sort,
     )
 
 
@@ -152,6 +174,7 @@ def _search_companies(
     industry: str | None,
     product: str | None,
     technology: str | None,
+    entity_type: str | None,
     page: int,
     page_size: int,
     sort: str,
@@ -197,6 +220,8 @@ def _search_companies(
             CompanyTechnology.technology_name.ilike(f"%{technology}%")
         )
         stmt = stmt.where(Company.id.in_(technology_ids))
+    if entity_type:
+        stmt = stmt.where(Company.entity_type == entity_type)
 
     total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
     sort_column = SORT_COLUMNS.get(sort, Company.canonical_name)

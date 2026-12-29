@@ -4,7 +4,7 @@
 
 - Coverage: global, uneven. Well-known firms are more complete than small local companies.
 - Auth: none.
-- Search: Wikidata `wbsearchentities`. Related country codes and industry labels also come from `wbgetentities`. Seed discovery uses paginated SPARQL (`LIMIT`/`OFFSET`) with an 8s timeout. If SPARQL fails, discovery falls back to a documented `wbsearchentities` query list. It does not shrink to five hardcoded ids. Fetch uses batched `wbgetentities` (up to 50 ids). Pagination offset is stored in `ingestion_cursors`.
+- Search: Wikidata `wbsearchentities`. Related country codes and industry labels also come from `wbgetentities`. Discovery runs use scoped SPARQL with keyset pagination (`ORDER BY ?item`, `FILTER(?item > last)`). If SPARQL fails, discovery falls back to a documented `wbsearchentities` query list. It does not shrink to five hardcoded ids. Fetch uses batched `wbgetentities` (up to 50 ids). Each discovery run stores its own cursor. The old global `ingestion_cursors` seed offset still exists for legacy seed jobs.
 - Stored raw record: `wbgetentities` JSON.
 - Licence: CC0.
 - Limits: public API. The connector sends a User-Agent and retries 429/5xx.

@@ -47,6 +47,7 @@ ignore = ["B008"]
 [tool.ruff.lint.per-file-ignores]
 # Job runners have to catch unexpected provider and DB errors and keep going.
 "app/ingestion/jobs.py" = ["BLE001"]
+"app/ingestion/discovery.py" = ["BLE001"]
 "app/workers/runner.py" = ["BLE001"]
 
 [tool.mypy]

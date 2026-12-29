@@ -9,6 +9,7 @@ from app.models.company_domain import CompanyDomain
 from app.models.company_industry import CompanyIndustry
 from app.models.company_source_record import CompanySourceRecord
 from app.models.data_source import DataSource
+from app.models.discovery_run import DiscoveryRun
 from app.models.duplicate_candidate import DuplicateCandidate
 from app.models.ingestion_job import IngestionJob
 from app.models.user import User
@@ -68,9 +69,27 @@ def ingestion_metrics(
     for name, count in rows:
         by_source[str(name)] = int(count)
 
+    by_entity_type: dict[str, int] = {}
+    for entity_type, count in db.execute(
+        select(Company.entity_type, func.count()).group_by(Company.entity_type)
+    ).all():
+        by_entity_type[str(entity_type)] = int(count)
+
+    by_country: dict[str, int] = {}
+    for country, count in db.execute(
+        select(Company.country_code, func.count())
+        .where(Company.country_code.is_not(None))
+        .group_by(Company.country_code)
+    ).all():
+        by_country[str(country)] = int(count)
+
+    discovery_runs = db.scalar(select(func.count()).select_from(DiscoveryRun)) or 0
+
     return IngestionMetricsOut(
         companies_total=companies_total,
         companies_by_source=by_source,
+        companies_by_entity_type=by_entity_type,
+        companies_by_country=by_country,
         percent_with_source_record=_pct(with_source, companies_total),
         percent_with_domain=_pct(with_domain, companies_total),
         percent_with_country=_pct(with_country, companies_total),
@@ -80,6 +99,7 @@ def ingestion_metrics(
         pending_duplicates=pending_duplicates,
         jobs_failed=jobs_failed,
         jobs_with_retries=jobs_with_retries,
+        discovery_runs=int(discovery_runs),
     )
 
 

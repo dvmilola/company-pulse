@@ -36,6 +36,8 @@ class IngestionJobOut(BaseModel):
 class IngestionMetricsOut(BaseModel):
     companies_total: int
     companies_by_source: dict[str, int]
+    companies_by_entity_type: dict[str, int]
+    companies_by_country: dict[str, int]
     percent_with_source_record: float
     percent_with_domain: float
     percent_with_country: float
@@ -45,7 +47,12 @@ class IngestionMetricsOut(BaseModel):
     pending_duplicates: int
     jobs_failed: int
     jobs_with_retries: int
-    note: str = "These figures describe imported rows. They are not a coverage claim."
+    discovery_runs: int
+    note: str = (
+        "These figures describe imported rows and field completeness of stored records. "
+        "They are not a census of companies in any country. Legal entities are not "
+        "classified as operating companies or technology organisations."
+    )
 
 
 class IngestionJobLogOut(BaseModel):

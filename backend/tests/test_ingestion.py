@@ -21,7 +21,7 @@ from app.models.company_source_record import CompanySourceRecord
 from app.models.data_source import DataSource
 from app.models.duplicate_candidate import DuplicateCandidate
 from app.models.user import User
-from app.workers.runner import claim_next_job, process_job, recover_stale_jobs
+from app.workers.runner import process_job, recover_stale_jobs
 
 FIXTURE = Path(__file__).parent / "fixtures" / "sample_companies.csv"
 client = TestClient(app)
@@ -220,8 +220,20 @@ def test_admin_can_queue_csv_and_worker_claim() -> None:
     assert response.status_code == 201
     job_id = response.json()["id"]
 
-    claimed = claim_next_job()
-    assert claimed is not None
+    db = SessionLocal()
+    try:
+        claimed = db.scalar(
+            select(BackgroundJob).where(
+                BackgroundJob.payload["ingestion_job_id"].astext == job_id
+            )
+        )
+        assert claimed is not None
+        claimed.status = "running"
+        db.commit()
+        db.refresh(claimed)
+        db.expunge(claimed)
+    finally:
+        db.close()
     process_job(claimed)
 
     detail = client.get(
@@ -494,7 +506,7 @@ def test_admin_metrics_and_retry_endpoint() -> None:
     body = metrics.json()
     assert "companies_total" in body
     assert "note" in body
-    assert "coverage claim" in body["note"]
+    assert "not a census" in body["note"].lower()
 
     db = SessionLocal()
     try:

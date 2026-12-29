@@ -2,14 +2,19 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import {
   acceptDuplicate,
+  createDiscoveryRun,
+  fetchDiscoveryRuns,
   fetchDuplicates,
   fetchJobLogs,
   fetchJobs,
   fetchMetrics,
+  ingestDiscoveryRun,
+  pauseDiscoveryRun,
   queueCompaniesHouse,
   queueGithub,
   queueWikidata,
   rejectDuplicate,
+  resumeDiscoveryRun,
   retryJob,
   uploadCsv,
 } from "../api";
@@ -17,8 +22,14 @@ import {
 export function Admin() {
   const queryClient = useQueryClient();
   const [selectedJob, setSelectedJob] = useState<string | null>(null);
+  const [countryScope, setCountryScope] = useState("");
   const jobs = useQuery({ queryKey: ["jobs"], queryFn: fetchJobs, refetchInterval: 3000 });
   const metrics = useQuery({ queryKey: ["metrics"], queryFn: fetchMetrics, refetchInterval: 5000 });
+  const runs = useQuery({
+    queryKey: ["discovery-runs"],
+    queryFn: fetchDiscoveryRuns,
+    refetchInterval: 3000,
+  });
   const duplicates = useQuery({
     queryKey: ["duplicates"],
     queryFn: () => fetchDuplicates("pending"),
@@ -63,6 +74,29 @@ export function Admin() {
       queryClient.invalidateQueries({ queryKey: ["metrics"] });
     },
   });
+  const invalidateRuns = () => {
+    queryClient.invalidateQueries({ queryKey: ["discovery-runs"] });
+    queryClient.invalidateQueries({ queryKey: ["jobs"] });
+  };
+  const startRun = useMutation({
+    mutationFn: () =>
+      createDiscoveryRun({
+        source: "wikidata",
+        entity_class: "operating_company",
+        country_codes: countryScope
+          .split(",")
+          .map((code) => code.trim().toUpperCase())
+          .filter(Boolean),
+        max_records: 25,
+      }),
+    onSuccess: invalidateRuns,
+  });
+  const pauseRun = useMutation({ mutationFn: pauseDiscoveryRun, onSuccess: invalidateRuns });
+  const resumeRun = useMutation({ mutationFn: resumeDiscoveryRun, onSuccess: invalidateRuns });
+  const ingestRun = useMutation({
+    mutationFn: (id: string) => ingestDiscoveryRun(id, 10),
+    onSuccess: invalidateRuns,
+  });
 
   return (
     <main className="mx-auto max-w-[1200px] px-6 py-10">
@@ -76,7 +110,7 @@ export function Admin() {
           <p className="mt-2 text-[15px] text-slate">{metrics.data.note}</p>
           <dl className="mt-4 grid gap-4 text-[15px] md:grid-cols-4">
             <div>
-              <dt className="text-ash">Companies</dt>
+              <dt className="text-ash">Companies stored</dt>
               <dd>{metrics.data.companies_total}</dd>
             </div>
             <div>
@@ -92,8 +126,86 @@ export function Admin() {
               <dd>{metrics.data.jobs_failed}</dd>
             </div>
           </dl>
+          <p className="mt-4 text-[14px] text-ash">
+            By entity type:{" "}
+            {Object.entries(metrics.data.companies_by_entity_type)
+              .map(([key, value]) => `${key} ${value}`)
+              .join(" · ") || "none yet"}
+          </p>
         </section>
       ) : null}
+
+      <section className="mt-8 rounded-[24px] bg-mist p-6">
+        <h2 className="text-[26px] tracking-[-0.23px]">Discovery runs</h2>
+        <p className="mt-2 max-w-2xl text-[15px] text-slate">
+          A run has its own cursor. Pause and resume stay on the last Wikidata id, not a global
+          offset. This is not GLEIF and does not count toward 5,000 legal entities.
+        </p>
+        <div className="mt-4 flex flex-wrap items-end gap-3">
+          <label className="text-[15px]">
+            <span className="mb-1 block text-ash">Country codes</span>
+            <input
+              value={countryScope}
+              onChange={(event) => setCountryScope(event.target.value)}
+              placeholder="NG, KE, GB"
+              className="rounded-[16px] border border-line bg-paper px-4 py-2 text-[15px]"
+            />
+          </label>
+          <button
+            type="button"
+            onClick={() => startRun.mutate()}
+            disabled={startRun.isPending}
+            className="rounded-full bg-ink px-5 py-2.5 text-[16px] text-paper disabled:opacity-60"
+          >
+            {startRun.isPending ? "Starting…" : "Start Wikidata run"}
+          </button>
+        </div>
+        {startRun.error ? (
+          <p className="mt-3 text-[15px] text-ink">
+            {startRun.error instanceof Error ? startRun.error.message : "Could not start run"}
+          </p>
+        ) : null}
+        <div className="mt-6 space-y-3">
+          {(runs.data ?? []).map((run) => (
+            <article key={run.id} className="rounded-[20px] bg-paper p-4">
+              <p className="text-[16px]">
+                {run.source_name} · {run.status} · staged {run.staged} / {run.max_records}
+              </p>
+              <p className="mt-1 text-[14px] text-ash">
+                examined {run.examined} · ingested {run.ingested} · skipped {run.skipped} · failed{" "}
+                {run.failed}
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {run.status !== "paused" && run.status !== "completed" && run.status !== "failed" ? (
+                  <button
+                    type="button"
+                    className="rounded-full border border-ink px-3 py-1 text-[14px]"
+                    onClick={() => pauseRun.mutate(run.id)}
+                  >
+                    Pause
+                  </button>
+                ) : null}
+                {run.status === "paused" ? (
+                  <button
+                    type="button"
+                    className="rounded-full border border-ink px-3 py-1 text-[14px]"
+                    onClick={() => resumeRun.mutate(run.id)}
+                  >
+                    Resume
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  className="rounded-full bg-ink px-3 py-1 text-[14px] text-paper"
+                  onClick={() => ingestRun.mutate(run.id)}
+                >
+                  Ingest next 10
+                </button>
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
 
       <section className="mt-8 grid gap-6 md:grid-cols-2">
         <article className="rounded-[24px] bg-mist p-6">

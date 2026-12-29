@@ -2,6 +2,7 @@ import type {
   CompanyDetail,
   CompanyPage,
   DuplicateCandidate,
+  DiscoveryRun,
   IngestionJob,
   IngestionLog,
   IngestionMetrics,
@@ -107,6 +108,7 @@ export function searchCompanies(params: {
   industry?: string;
   product?: string;
   technology?: string;
+  entity_type?: string;
   page?: number;
 }) {
   const query = new URLSearchParams();
@@ -116,6 +118,7 @@ export function searchCompanies(params: {
   if (params.industry) query.set("industry", params.industry);
   if (params.product) query.set("product", params.product);
   if (params.technology) query.set("technology", params.technology);
+  if (params.entity_type) query.set("entity_type", params.entity_type);
   query.set("page", String(params.page ?? 1));
   return api<CompanyPage>(`/api/v1/companies?${query.toString()}`);
 }
@@ -181,6 +184,37 @@ export function acceptDuplicate(id: string, keepCompanyId: string) {
 export function rejectDuplicate(id: string) {
   return api<DuplicateCandidate>(`/api/v1/admin/duplicates/${id}/reject`, {
     method: "POST",
+  });
+}
+
+export function fetchDiscoveryRuns() {
+  return api<DiscoveryRun[]>("/api/v1/admin/discovery/runs");
+}
+
+export function createDiscoveryRun(body: {
+  source: string;
+  entity_class: string;
+  country_codes?: string[];
+  max_records?: number;
+}) {
+  return api<DiscoveryRun>("/api/v1/admin/discovery/runs", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export function pauseDiscoveryRun(id: string) {
+  return api<DiscoveryRun>(`/api/v1/admin/discovery/runs/${id}/pause`, { method: "POST" });
+}
+
+export function resumeDiscoveryRun(id: string) {
+  return api<DiscoveryRun>(`/api/v1/admin/discovery/runs/${id}/resume`, { method: "POST" });
+}
+
+export function ingestDiscoveryRun(id: string, limit = 25) {
+  return api<DiscoveryRun>(`/api/v1/admin/discovery/runs/${id}/ingest`, {
+    method: "POST",
+    body: JSON.stringify({ limit }),
   });
 }
 

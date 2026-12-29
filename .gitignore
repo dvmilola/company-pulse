@@ -29,6 +29,7 @@ frontend/dist/
 # Docker / local data
 pgdata/
 *.log
+data/bulk/
 
 # ML artifacts that should not land in git by accident
 ml/datasets/raw/

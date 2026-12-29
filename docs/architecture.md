@@ -16,11 +16,12 @@ No Redis, no Celery, no microservices until the current setup is actually too sl
 
 ## Data layers
 
-Three layers, kept apart on purpose:
+Layers, kept apart on purpose:
 
-1. Raw source records (`company_source_records.raw_payload`). `company_id` stays null until the record is linked.
-2. Canonical company rows, plus identifiers, domains, and industries that point back to a source record.
-3. Model output, later, with `assignment_method` and confidence. Source-provided industries use `assignment_method = source`.
+1. Source identity (`company_source_records`): one row per provider entity (`data_source_id` + `external_id`). `company_id` stays null until the record is linked.
+2. Immutable observations (`company_source_observations`): each distinct payload hash for that identity, with `observed_at` and the original raw JSON. A later version inserts a new observation. It does not overwrite the previous payload or create a new company.
+3. Canonical company rows, plus identifiers, domains, industries, and `company_field_facts` that point at an observation. First non-empty value wins on the company row. Later matching values are stored as `match`. Disagreements are stored as `conflict`.
+4. Model output, later, with `assignment_method` and confidence. Source-provided industries use `assignment_method = source`.
 
 If a field is missing, the UI should say it is missing. It should not invent a value.
 
@@ -28,7 +29,7 @@ Normalisation writes a second copy of names, domains, countries, and years. The 
 
 ## First connectors
 
-- Wikidata: `wbsearchentities` for name search, batched `wbgetentities` for raw records and related labels. Seed discovery is paginated SPARQL with a `wbsearchentities` fallback and an ingestion cursor.
+- Wikidata: `wbsearchentities` for name search, batched `wbgetentities` for raw records and related labels. Discovery runs use scoped SPARQL keyset pagination with a `wbsearchentities` fallback and a per-run cursor.
 - CSV: licensed or public dumps with a known schema
 
 GitHub and Companies House connectors are enabled. GitHub uses the public REST API. Companies House uses the official register API and requires `COMPANIES_HOUSE_API_KEY`.
@@ -46,4 +47,8 @@ Domain matches stay unlinked until the domain is verified. Name similarity is no
 
 Ingestion is slow and depends on other people's APIs, so it does not run inside the request that starts it. The API creates a job row. The worker runs it, writes logs, and can retry.
 
-Re-running the same provider record must not create a second company or a second copy of the same payload.
+Re-running the same provider payload must not create a second company or a second observation. A changed payload creates a new observation on the same source record.
+
+`entity_type` is `legal_entity`, `operating_company`, `technology_organisation`, or `unknown`. Legal entities are not labelled as operating companies.
+
+Admin metrics describe imported rows. They are not a global coverage claim.

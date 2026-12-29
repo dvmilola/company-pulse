@@ -10,6 +10,7 @@ class CompanyListItem(BaseModel):
     primary_domain: str | None
     country_code: str | None
     company_status: str | None
+    entity_type: str
     updated_at: datetime
 
     model_config = {"from_attributes": True}
@@ -77,6 +78,7 @@ class CompanyDetail(BaseModel):
     headquarters_location: str | None
     founded_year: int | None
     company_status: str | None
+    entity_type: str
     created_at: datetime
     updated_at: datetime
     identifiers: list[IdentifierOut] = Field(default_factory=list)

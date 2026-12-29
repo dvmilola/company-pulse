@@ -50,6 +50,7 @@ export function CompanyProfile() {
       <section className="mt-10 grid gap-6 rounded-[24px] bg-mist p-6 md:grid-cols-3">
         <Field label="Domain" value={profile.primary_domain} />
         <Field label="Country" value={profile.country_code} />
+        <Field label="Entity type" value={profile.entity_type} />
         <Field label="Status" value={profile.company_status} />
         <Field label="Founded" value={profile.founded_year} />
         <Field label="Headquarters" value={profile.headquarters_location} />

@@ -69,6 +69,9 @@ The UI is at `http://localhost:5173`. Vite proxies `/api` to the local FastAPI p
 - `POST /api/v1/admin/ingestion/csv` queues a CSV import
 - `POST /api/v1/admin/ingestion/jobs` queues a Wikidata ingest
 - `GET /api/v1/companies?q=` searches ingested companies
+- `POST /api/v1/admin/discovery/runs` starts a scoped discovery run with its own cursor
+
+Tests use the `companypulse_test` database, not the live `companypulse` database.
 
 A sample CSV lives at `backend/tests/fixtures/sample_companies.csv`.
 

@@ -10,11 +10,13 @@ export function Companies() {
   const [industry, setIndustry] = useState("");
   const [product, setProduct] = useState("");
   const [technology, setTechnology] = useState("");
+  const [entityType, setEntityType] = useState("");
   const [page, setPage] = useState(1);
 
   const query = useQuery({
-    queryKey: ["companies", q, country, industry, product, technology, page],
-    queryFn: () => searchCompanies({ q, country, industry, product, technology, page }),
+    queryKey: ["companies", q, country, industry, product, technology, entityType, page],
+    queryFn: () =>
+      searchCompanies({ q, country, industry, product, technology, entity_type: entityType, page }),
   });
 
   function onSearch(event: FormEvent) {
@@ -32,7 +34,7 @@ export function Companies() {
         Search by name, alias, or domain. Filters only match values stored from sources.
       </p>
 
-      <form onSubmit={onSearch} className="mt-8 grid gap-3 md:grid-cols-[1fr_repeat(4,minmax(0,140px))_auto]">
+      <form onSubmit={onSearch} className="mt-8 grid gap-3 md:grid-cols-[1fr_repeat(5,minmax(0,140px))_auto]">
         <input
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
@@ -76,6 +78,20 @@ export function Companies() {
           placeholder="Technology"
           className="rounded-[16px] border border-line px-4 py-3 text-[16px] outline-none placeholder:text-smoke"
         />
+        <select
+          value={entityType}
+          onChange={(event) => {
+            setEntityType(event.target.value);
+            setPage(1);
+          }}
+          className="rounded-[16px] border border-line px-3 py-3 text-[16px] outline-none"
+        >
+          <option value="">Any type</option>
+          <option value="legal_entity">Legal entity</option>
+          <option value="operating_company">Operating company</option>
+          <option value="technology_organisation">Technology org</option>
+          <option value="unknown">Unknown</option>
+        </select>
         <button type="submit" className="rounded-full bg-ink px-5 py-3 text-[16px] text-paper">
           Search
         </button>
@@ -98,6 +114,7 @@ export function Companies() {
                 <th className="px-5 py-3 font-normal">Name</th>
                 <th className="px-5 py-3 font-normal">Domain</th>
                 <th className="px-5 py-3 font-normal">Country</th>
+                <th className="px-5 py-3 font-normal">Type</th>
                 <th className="px-5 py-3 font-normal">Status</th>
               </tr>
             </thead>
@@ -111,6 +128,7 @@ export function Companies() {
                   </td>
                   <td className="px-5 py-4 text-slate">{company.primary_domain ?? "—"}</td>
                   <td className="px-5 py-4 text-slate">{company.country_code ?? "—"}</td>
+                  <td className="px-5 py-4 text-slate">{company.entity_type}</td>
                   <td className="px-5 py-4 text-slate">{company.company_status ?? "—"}</td>
                 </tr>
               ))}
