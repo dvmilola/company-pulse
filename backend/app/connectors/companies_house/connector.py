@@ -2,6 +2,7 @@ from typing import Any
 
 from app.connectors.base.http import HttpError, get_json
 from app.connectors.base.schemas import (
+    DiscoverPage,
     NormalizedCompany,
     RawRecord,
     SearchHit,
@@ -61,6 +62,24 @@ class CompaniesHouseConnector:
         payload = await get_json(f"{CH_API}/company/{number}", auth=_auth())
         return RawRecord(external_id=str(payload.get("company_number") or number), payload=payload)
 
+    async def discover(
+        self, scope: dict[str, object], cursor: dict[str, object]
+    ) -> DiscoverPage:
+        query = str(scope.get("query") or cursor.get("q") or "limited")
+        start = cursor.get("start_index")
+        start_index = int(start) if isinstance(start, int | str) else 0
+        limit = cursor.get("limit")
+        page_size = int(limit) if isinstance(limit, int | str) else PAGE_SIZE
+        numbers = await self.list_company_numbers(
+            limit=page_size, start_index=start_index, query=query
+        )
+        return DiscoverPage(
+            external_ids=numbers,
+            next_cursor={"start_index": start_index + len(numbers), "q": query},
+            exhausted=len(numbers) < max(1, min(page_size, PAGE_SIZE)),
+            mode="companies_house_search",
+        )
+
     async def list_company_numbers(
         self, limit: int = 20, start_index: int = 0, query: str = "limited"
     ) -> list[str]:
@@ -100,6 +119,7 @@ class CompaniesHouseConnector:
             company_status=str(status) if status else None,
             identifiers={"companies_house": number},
             industries=industries,
+            entity_type="legal_entity",
         )
 
 

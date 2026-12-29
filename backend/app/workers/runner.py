@@ -6,6 +6,7 @@ from uuid import UUID
 from sqlalchemy import select
 
 from app.core.db import SessionLocal
+from app.ingestion.discovery import run_discovery_job
 from app.ingestion.jobs import MAX_JOB_ATTEMPTS, run_ingestion_job
 from app.models.background_job import BackgroundJob
 from app.models.ingestion_job import IngestionJob
@@ -81,12 +82,20 @@ def claim_next_job() -> BackgroundJob | None:
 def process_job(job: BackgroundJob) -> None:
     db = SessionLocal()
     try:
-        if job.job_type != "ingestion":
+        if job.job_type == "discovery":
+            run_discovery_job(db, job.payload)
+        elif job.job_type == "ingestion":
+            ingestion_job_id = job.payload.get("ingestion_job_id")
+            if not isinstance(ingestion_job_id, str):
+                raise TypeError("ingestion job id missing from background payload")
+            run_ingestion_job(db, ingestion_job_id)
+        else:
             raise RuntimeError(f"unknown job type {job.job_type}")
-        ingestion_job_id = job.payload.get("ingestion_job_id")
-        if not isinstance(ingestion_job_id, str):
-            raise TypeError("ingestion job id missing from background payload")
-        run_ingestion_job(db, ingestion_job_id)
+        stored = db.get(BackgroundJob, job.id)
+        if stored is not None and stored.status == "running":
+            stored.status = "completed"
+            stored.last_error = None
+            db.commit()
     except Exception as exc:
         stored = db.get(BackgroundJob, job.id)
         if stored is not None and stored.status == "running":

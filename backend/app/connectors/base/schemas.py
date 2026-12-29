@@ -35,8 +35,23 @@ class NormalizedCompany(BaseModel):
     country_code: str | None = None
     founded_year: int | None = None
     company_status: str | None = None
+    entity_type: str | None = None
+    source_version: str | None = None
     identifiers: dict[str, str] = Field(default_factory=dict)
     industries: list[str] = Field(default_factory=list)
     products: list[str] = Field(default_factory=list)
     technologies: list[str] = Field(default_factory=list)
     headquarters_location: str | None = None
+
+
+class DiscoverPage(BaseModel):
+    external_ids: list[str]
+    next_cursor: dict[str, object] = Field(default_factory=dict)
+    exhausted: bool = False
+    mode: str = "discover"
+
+
+class BulkPage(BaseModel):
+    records: list[RawRecord]
+    next_cursor: dict[str, object] = Field(default_factory=dict)
+    exhausted: bool = False

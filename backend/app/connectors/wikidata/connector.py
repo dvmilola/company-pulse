@@ -3,12 +3,17 @@ from typing import Any
 
 from app.connectors.base.http import HttpError, get_json
 from app.connectors.base.schemas import (
+    DiscoverPage,
     NormalizedCompany,
     RawRecord,
     SearchHit,
     SourceInfo,
 )
-from app.connectors.wikidata.queries import DISCOVERY_SEARCH_QUERIES, SEED_ORGANISATIONS
+from app.connectors.wikidata.queries import (
+    COUNTRY_QIDS,
+    DISCOVERY_SEARCH_QUERIES,
+    SEED_ORGANISATIONS,
+)
 from app.ingestion.normalize import (
     normalize_country,
     normalize_domain,
@@ -153,10 +158,29 @@ class WikidataConnector:
         ids, _mode = await self.discover_seed_ids(limit=limit, offset=offset)
         return ids
 
+    async def discover(
+        self, scope: dict[str, object], cursor: dict[str, object]
+    ) -> DiscoverPage:
+        limit = cursor.get("limit") if isinstance(cursor.get("limit"), int) else 25
+        page = await self._discover_page(scope, cursor, int(limit))
+        return page
+
     async def discover_seed_ids(self, limit: int = 25, offset: int = 0) -> tuple[list[str], str]:
+        cursor = {"after": "", "fallback_offset": offset, "limit": limit}
+        page = await self._discover_page({}, cursor, limit)
+        return page.external_ids, page.mode
+
+    async def _discover_page(
+        self, scope: dict[str, object], cursor: dict[str, object], limit: int
+    ) -> DiscoverPage:
         page_size = max(1, min(limit, WBGET_BATCH))
+        after = str(cursor.get("after") or "")
+        fallback_offset = cursor.get("fallback_offset")
+        offset = int(fallback_offset) if isinstance(fallback_offset, int | str) else 0
+        country_codes = scope.get("country_codes") if isinstance(scope.get("country_codes"), list) else []
+        countries = [str(code).upper() for code in country_codes if str(code).strip()]
         try:
-            ids = await self._sparql_seed_ids(page_size, offset)
+            ids = await self._sparql_seed_ids(page_size, after=after, countries=countries)
         except HttpError:
             ids = []
             sparql_failed = True
@@ -164,16 +188,46 @@ class WikidataConnector:
             sparql_failed = False
 
         if ids:
-            return ids, "sparql"
-        if not sparql_failed and offset > 0:
-            return [], "sparql"
+            next_after = ids[-1]
+            return DiscoverPage(
+                external_ids=ids,
+                next_cursor={"after": next_after, "mode": "sparql"},
+                exhausted=len(ids) < page_size,
+                mode="sparql",
+            )
+        if not sparql_failed and (after or offset > 0 or bool(countries)):
+            return DiscoverPage(
+                external_ids=[],
+                next_cursor={"after": after, "mode": "sparql"},
+                exhausted=True,
+                mode="sparql",
+            )
         fallback = await self._search_seed_ids(page_size, offset)
         if not fallback:
             raise HttpError("wikidata discovery returned no organisation ids")
-        return fallback, "wbsearchentities"
+        return DiscoverPage(
+            external_ids=fallback,
+            next_cursor={
+                "after": after,
+                "fallback_offset": offset + len(fallback),
+                "mode": "wbsearchentities",
+            },
+            exhausted=len(fallback) < page_size,
+            mode="wbsearchentities",
+        )
 
-    async def _sparql_seed_ids(self, limit: int, offset: int) -> list[str]:
-        query = SEED_ORGANISATIONS.format(limit=limit, offset=offset)
+    async def _sparql_seed_ids(
+        self, limit: int, after: str = "", countries: list[str] | None = None
+    ) -> list[str]:
+        country_clause = _country_clause(countries or [])
+        after_clause = ""
+        if after:
+            after_clause = f"FILTER(?item > wd:{after})"
+        query = SEED_ORGANISATIONS.format(
+            limit=limit,
+            country_clause=country_clause,
+            after_clause=after_clause,
+        )
         data = await get_json(
             WIKIDATA_SPARQL,
             params={"query": query, "format": "json"},
@@ -292,6 +346,16 @@ def _iso_country_code(country_entity: dict[str, Any]) -> str | None:
         if isinstance(value, str) and value:
             return value
     return None
+
+
+def _country_clause(countries: list[str]) -> str:
+    qids = [COUNTRY_QIDS[code] for code in countries if code in COUNTRY_QIDS]
+    if not qids:
+        return ""
+    if len(qids) == 1:
+        return f"?item wdt:P17 wd:{qids[0]} ."
+    values = " ".join(f"wd:{qid}" for qid in qids)
+    return f"VALUES ?country {{ {values} }} ?item wdt:P17 ?country ."
 
 
 def _require_qid(external_id: str) -> str:

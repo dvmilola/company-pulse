@@ -1,15 +1,45 @@
 import asyncio
+import time
 from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 
+from app.core.config import settings
+
 USER_AGENT = "CompanyPulse/0.1 (local portfolio project; educational use)"
+
+_HOST_INTERVAL = {
+    "query.wikidata.org": 0.25,
+    "www.wikidata.org": 0.2,
+    "api.github.com": 0.25,
+    "api.company-information.service.gov.uk": 0.2,
+    "data.sec.gov": 0.1,
+    "api.gleif.org": 1.0,
+}
+_last_request_at: dict[str, float] = {}
+_lock = asyncio.Lock()
 
 
 class HttpError(Exception):
     def __init__(self, message: str, status_code: int | None = None) -> None:
         super().__init__(message)
         self.status_code = status_code
+
+
+async def throttle(url: str) -> None:
+    host = urlparse(url).netloc
+    interval = _HOST_INTERVAL.get(host, 0.0)
+    if host == "api.github.com" and not settings.github_token:
+        interval = 1.0
+    if interval <= 0:
+        return
+    async with _lock:
+        last = _last_request_at.get(host, 0.0)
+        wait = interval - (time.monotonic() - last)
+        if wait > 0:
+            await asyncio.sleep(wait)
+        _last_request_at[host] = time.monotonic()
 
 
 async def get_json(
@@ -35,6 +65,7 @@ async def get_json(
     ) as client:
         for attempt in range(retries):
             try:
+                await throttle(url)
                 response = await asyncio.wait_for(
                     client.get(url, params=params),
                     timeout=timeout,

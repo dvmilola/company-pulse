@@ -3,6 +3,7 @@ from typing import Any
 
 from app.connectors.base.http import HttpError, get_json
 from app.connectors.base.schemas import (
+    DiscoverPage,
     NormalizedCompany,
     RawRecord,
     SearchHit,
@@ -78,11 +79,31 @@ class GitHubConnector:
             extras={},
         )
 
-    async def list_org_logins(self, limit: int = 10, page: int = 1) -> list[str]:
+    async def discover(
+        self, scope: dict[str, object], cursor: dict[str, object]
+    ) -> DiscoverPage:
+        query = str(scope.get("query") or "type:org")
+        if "type:org" not in query:
+            query = f"{query} type:org"
+        page = cursor.get("page")
+        page_number = int(page) if isinstance(page, int | str) else 1
+        limit = cursor.get("limit")
+        page_size = int(limit) if isinstance(limit, int | str) else PAGE_SIZE
+        logins = await self.list_org_logins(limit=page_size, page=page_number, query=query)
+        return DiscoverPage(
+            external_ids=logins,
+            next_cursor={"page": page_number + 1, "query": query},
+            exhausted=len(logins) < max(1, min(page_size, PAGE_SIZE)),
+            mode="github_search",
+        )
+
+    async def list_org_logins(
+        self, limit: int = 10, page: int = 1, query: str = "type:org"
+    ) -> list[str]:
         per_page = max(1, min(limit, PAGE_SIZE))
         data = await get_json(
             f"{GITHUB_API}/search/users",
-            params={"q": "type:org", "per_page": per_page, "page": page},
+            params={"q": query, "per_page": per_page, "page": page},
             headers=_headers(),
         )
         logins: list[str] = []
@@ -111,4 +132,5 @@ class GitHubConnector:
             primary_domain=normalize_domain(website),
             identifiers={"github": login},
             technologies=technologies,
+            entity_type="technology_organisation",
         )

@@ -10,14 +10,23 @@ from app.ingestion.resolve import find_existing_company_id, record_duplicate_can
 from app.models.company import Company
 from app.models.company_alias import CompanyAlias
 from app.models.company_domain import CompanyDomain
+from app.models.company_field_fact import CompanyFieldFact
 from app.models.company_identifier import CompanyIdentifier
 from app.models.company_industry import CompanyIndustry
 from app.models.company_product import CompanyProduct
+from app.models.company_source_observation import CompanySourceObservation
 from app.models.company_source_record import CompanySourceRecord
 from app.models.company_technology import CompanyTechnology
 from app.models.data_source import DataSource
 from app.models.ingestion_job import IngestionJob
 from app.models.ingestion_job_log import IngestionJobLog
+
+ALLOWED_ENTITY_TYPES = {
+    "legal_entity",
+    "operating_company",
+    "technology_organisation",
+    "unknown",
+}
 
 
 def log_job(
@@ -45,6 +54,7 @@ def ingest_record(
     job: IngestionJob | None = None,
 ) -> Company:
     digest = payload_hash(record.payload)
+    now = datetime.now(UTC)
     source_record = db.scalar(
         select(CompanySourceRecord).where(
             CompanySourceRecord.data_source_id == source.id,
@@ -59,26 +69,49 @@ def ingest_record(
             raw_payload=record.payload,
             normalized_payload=normalized.model_dump(),
             payload_hash=digest,
+            collected_at=now,
             ingestion_job_id=job.id if job else None,
         )
         db.add(source_record)
         db.flush()
-    elif source_record.payload_hash == digest and source_record.company_id is not None:
+
+    observation = db.scalar(
+        select(CompanySourceObservation).where(
+            CompanySourceObservation.source_record_id == source_record.id,
+            CompanySourceObservation.payload_hash == digest,
+        )
+    )
+    reused_observation = observation is not None
+    if observation is None:
+        observation = CompanySourceObservation(
+            source_record_id=source_record.id,
+            source_version=normalized.source_version,
+            payload_hash=digest,
+            observed_at=now,
+            raw_payload=record.payload,
+            normalized_payload=normalized.model_dump(),
+            ingestion_job_id=job.id if job else None,
+        )
+        db.add(observation)
+        db.flush()
+        source_record.raw_payload = record.payload
+        source_record.normalized_payload = normalized.model_dump()
+        source_record.payload_hash = digest
+        source_record.collected_at = now
+        source_record.ingestion_job_id = job.id if job else source_record.ingestion_job_id
+
+    if reused_observation and source_record.company_id is not None:
         company = db.get(Company, source_record.company_id)
         if company is None:
             raise RuntimeError("source record points at a missing company")
         return company
-    else:
-        source_record.raw_payload = record.payload
-        source_record.normalized_payload = normalized.model_dump()
-        source_record.payload_hash = digest
-        source_record.collected_at = datetime.now(UTC)
-        source_record.ingestion_job_id = job.id if job else source_record.ingestion_job_id
 
     company_id = find_existing_company_id(
         db, source, record.external_id, normalized
     )
-    if company_id is None:
+    before: dict[str, str | None] = {}
+    created_company = company_id is None
+    if created_company:
         company = _create_company(normalized, record)
         db.add(company)
         db.flush()
@@ -86,9 +119,23 @@ def ingest_record(
         company = db.get(Company, company_id)
         if company is None:
             raise RuntimeError("matched company id does not exist")
+        before = {
+            field_name: _canonical_field_value(company, field_name)
+            for field_name in _observed_fields(normalized, record)
+        }
         _fill_blank_fields(company, normalized, record)
 
     source_record.company_id = company.id
+    source_record.latest_observation_id = observation.id
+    _record_field_facts(
+        db,
+        company,
+        observation,
+        normalized,
+        record,
+        created_company=created_company,
+        before=before,
+    )
     _upsert_identifiers(db, company.id, source_record.id, normalized)
     _upsert_domain(db, company.id, source_record.id, normalized)
     _upsert_industries(db, company.id, source, normalized)
@@ -117,6 +164,7 @@ def ingest_record(
 def _create_company(normalized: NormalizedCompany, record: RawRecord) -> Company:
     mapped = record.extras.get("mapped") or {}
     headquarters = normalized.headquarters_location or mapped.get("headquarters_location")
+    entity_type = _entity_type(normalized.entity_type)
     return Company(
         canonical_name=normalized.name,
         normalized_name=normalized.normalized_name or normalized.name.lower(),
@@ -127,6 +175,7 @@ def _create_company(normalized: NormalizedCompany, record: RawRecord) -> Company
         headquarters_location=headquarters,
         founded_year=normalized.founded_year,
         company_status=normalized.company_status,
+        entity_type=entity_type,
     )
 
 
@@ -151,6 +200,90 @@ def _fill_blank_fields(
         company.founded_year = normalized.founded_year
     if not company.company_status and normalized.company_status:
         company.company_status = normalized.company_status
+    entity_type = _entity_type(normalized.entity_type)
+    if company.entity_type == "unknown" and entity_type != "unknown":
+        company.entity_type = entity_type
+
+
+def _entity_type(value: str | None) -> str:
+    if value in ALLOWED_ENTITY_TYPES:
+        return value
+    return "unknown"
+
+
+def _observed_fields(
+    normalized: NormalizedCompany, record: RawRecord
+) -> dict[str, str]:
+    mapped = record.extras.get("mapped") or {}
+    headquarters = normalized.headquarters_location or mapped.get("headquarters_location")
+    raw: dict[str, object] = {
+        "canonical_name": normalized.name,
+        "description": normalized.description,
+        "website_url": normalized.website_url,
+        "primary_domain": normalized.primary_domain,
+        "country_code": normalized.country_code,
+        "headquarters_location": headquarters,
+        "founded_year": normalized.founded_year,
+        "company_status": normalized.company_status,
+        "entity_type": normalized.entity_type,
+    }
+    observed: dict[str, str] = {}
+    for field_name, value in raw.items():
+        if value is None or value == "":
+            continue
+        observed[field_name] = str(value)
+    return observed
+
+
+def _canonical_field_value(company: Company, field_name: str) -> str | None:
+    value = getattr(company, field_name, None)
+    if value is None or value == "":
+        return None
+    if field_name == "entity_type" and value == "unknown":
+        return None
+    return str(value)
+
+
+def _record_field_facts(
+    db: Session,
+    company: Company,
+    observation: CompanySourceObservation,
+    normalized: NormalizedCompany,
+    record: RawRecord,
+    created_company: bool,
+    before: dict[str, str | None],
+) -> None:
+    for field_name, value in _observed_fields(normalized, record).items():
+        existing = db.scalar(
+            select(CompanyFieldFact).where(
+                CompanyFieldFact.company_id == company.id,
+                CompanyFieldFact.field_name == field_name,
+                CompanyFieldFact.observation_id == observation.id,
+            )
+        )
+        if existing is not None:
+            continue
+        previous = before.get(field_name)
+        if created_company:
+            status = "canonical"
+        elif previous is None:
+            status = "fill"
+        elif previous == value:
+            status = "match"
+        else:
+            status = "conflict"
+        db.add(
+            CompanyFieldFact(
+                company_id=company.id,
+                field_name=field_name,
+                value=value,
+                observation_id=observation.id,
+                conflict_status=status,
+                observed_at=observation.observed_at,
+            )
+        )
+
+
 
 
 def _upsert_identifiers(
