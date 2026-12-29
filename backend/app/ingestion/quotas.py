@@ -14,6 +14,39 @@ AFRICAN_COUNTRY_CODES = (
     "TN",
     "MU",
     "ET",
+    "BW",
+    "ZM",
+    "ZW",
+    "NA",
+    "MZ",
+    "CM",
+    "DZ",
+    "LY",
+    "MW",
+    "BJ",
+    "BF",
+    "ML",
+    "NE",
+    "GN",
+    "LS",
+    "SZ",
+    "CD",
+    "CG",
+    "GA",
+    "GM",
+    "SL",
+    "LR",
+    "BI",
+    "SO",
+    "SS",
+    "ER",
+    "DJ",
+    "CV",
+    "ST",
+    "GQ",
+    "TD",
+    "CF",
+    "GW",
 )
 
 DEFAULT_REGIONAL_TARGETS = {
@@ -24,9 +57,35 @@ DEFAULT_REGIONAL_TARGETS = {
     "other": 200,
 }
 
+BASELINE_MAX_RECORDS = 5000
+
 REGION_COUNTRIES = {
     "africa": AFRICAN_COUNTRY_CODES,
-    "americas": ("US", "CA", "MX", "BR", "AR", "CL", "CO", "PE"),
+    "americas": (
+        "US",
+        "CA",
+        "MX",
+        "BR",
+        "AR",
+        "CL",
+        "CO",
+        "PE",
+        "UY",
+        "PY",
+        "EC",
+        "VE",
+        "BO",
+        "CR",
+        "PA",
+        "GT",
+        "HN",
+        "SV",
+        "NI",
+        "DO",
+        "JM",
+        "TT",
+        "BS",
+    ),
     "europe": (
         "GB",
         "DE",
@@ -44,8 +103,53 @@ REGION_COUNTRIES = {
         "NO",
         "FI",
         "PL",
+        "PT",
+        "GR",
+        "CZ",
+        "HU",
+        "RO",
+        "BG",
+        "SK",
+        "SI",
+        "HR",
+        "EE",
+        "LV",
+        "LT",
+        "IS",
+        "MT",
+        "CY",
+        "UA",
+        "RS",
+        "TR",
     ),
-    "asia_pacific": ("JP", "CN", "IN", "AU", "KR", "SG", "HK", "NZ", "ID", "MY"),
+    "asia_pacific": (
+        "JP",
+        "CN",
+        "IN",
+        "AU",
+        "KR",
+        "SG",
+        "HK",
+        "NZ",
+        "ID",
+        "MY",
+        "TH",
+        "VN",
+        "PH",
+        "TW",
+        "PK",
+        "BD",
+        "LK",
+        "KH",
+        "MM",
+        "NP",
+        "FJ",
+        "AE",
+        "SA",
+        "IL",
+        "QA",
+        "KW",
+    ),
 }
 
 
@@ -132,8 +236,17 @@ class QuotaBook:
         }
 
 
-def default_targets(overrides: dict[str, int] | None = None) -> dict[str, int]:
-    targets = dict(DEFAULT_REGIONAL_TARGETS)
+def default_targets(
+    overrides: dict[str, int] | None = None,
+    max_records: int | None = None,
+) -> dict[str, int]:
+    if max_records and max_records != BASELINE_MAX_RECORDS:
+        scale = max_records / BASELINE_MAX_RECORDS
+        targets = {region: int(value * scale) for region, value in DEFAULT_REGIONAL_TARGETS.items()}
+        drift = max_records - sum(targets.values())
+        targets["other"] = max(0, targets["other"] + drift)
+    else:
+        targets = dict(DEFAULT_REGIONAL_TARGETS)
     if overrides:
         for key, value in overrides.items():
             if key in targets and isinstance(value, int) and value >= 0:

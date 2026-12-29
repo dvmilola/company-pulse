@@ -10,10 +10,12 @@ from app.connectors.base.schemas import RawRecord
 from app.connectors.companies_house.connector import CompaniesHouseConnector
 from app.connectors.github.connector import GitHubConnector
 from app.connectors.gleif.connector import GleifConnector
+from app.connectors.sec_edgar.connector import SecEdgarConnector
 from app.connectors.wikidata.connector import WikidataConnector
 from app.ingestion.gleif_bulk import stage_gleif_page
 from app.ingestion.pipeline import ingest_record, log_job
 from app.ingestion.resolve import find_existing_company_id
+from app.ingestion.sec_bulk import stage_sec_page
 from app.ingestion.source_files import SourceFileUnavailable, require_pinned_file
 from app.models.background_job import BackgroundJob
 from app.models.data_source import DataSource
@@ -32,7 +34,11 @@ DISCOVERABLE_SOURCES = {
     "github": GitHubConnector,
     "companies_house": CompaniesHouseConnector,
     "gleif": GleifConnector,
+    "sec_edgar": SecEdgarConnector,
 }
+
+COMMIT_CHUNK = 50
+BULK_SOURCES = {"gleif", "sec_edgar"}
 
 
 def enqueue_discovery_run(db: Session, run: DiscoveryRun) -> BackgroundJob:
@@ -112,8 +118,11 @@ def _discover_page(db: Session, run: DiscoveryRun) -> None:
         db.commit()
         return
 
-    if run.source_name == "gleif":
-        stage_gleif_page(db, run)
+    if run.source_name in BULK_SOURCES:
+        if run.source_name == "gleif":
+            stage_gleif_page(db, run)
+        else:
+            stage_sec_page(db, run)
         if run.status == "queued":
             db.add(
                 BackgroundJob(
@@ -196,7 +205,7 @@ def _ingest_batch(db: Session, run: DiscoveryRun, limit: int) -> None:
                 DiscoveryCandidate.status == "discovered",
             )
             .order_by(DiscoveryCandidate.priority.desc(), DiscoveryCandidate.created_at)
-            .limit(max(1, min(limit, 100)))
+            .limit(max(1, min(limit, 200 if run.source_name in BULK_SOURCES else 100)))
         ).all()
     )
     if not candidates:
@@ -224,9 +233,9 @@ def _ingest_batch(db: Session, run: DiscoveryRun, limit: int) -> None:
     new_canonical = int((run.result_counts or {}).get("new_canonical") or 0)
     linked = int((run.result_counts or {}).get("linked_source_records") or 0)
 
+    pending = 0
     for candidate in candidates:
-        candidate.status = "queued"
-        db.commit()
+        nested = db.begin_nested()
         try:
             existing_id = None
             record = _record_for_candidate(connector, candidate)
@@ -236,11 +245,17 @@ def _ingest_batch(db: Session, run: DiscoveryRun, limit: int) -> None:
                 candidate.status = "skipped"
                 candidate.skip_reason = "ineligible"
                 run.skipped += 1
-                db.commit()
+                nested.commit()
+                pending += 1
+                if pending >= COMMIT_CHUNK:
+                    db.commit()
+                    pending = 0
                 continue
             normalized = connector.normalize(record)
             if run.source_name == "gleif":
                 normalized.entity_type = "legal_entity"
+            elif run.source_name == "sec_edgar":
+                normalized.entity_type = "operating_company"
             elif isinstance(entity_class, str) and entity_class in ENTITY_CLASSES:
                 normalized.entity_type = entity_class
             existing_id = find_existing_company_id(
@@ -254,8 +269,13 @@ def _ingest_batch(db: Session, run: DiscoveryRun, limit: int) -> None:
                 new_canonical += 1
             else:
                 linked += 1
-            db.commit()
+            nested.commit()
+            pending += 1
+            if pending >= COMMIT_CHUNK:
+                db.commit()
+                pending = 0
         except Exception as exc:
+            nested.rollback()
             candidate.status = "failed"
             candidate.skip_reason = "error"
             ingestion.records_failed += 1
@@ -267,6 +287,7 @@ def _ingest_batch(db: Session, run: DiscoveryRun, limit: int) -> None:
                 severity="error",
             )
             db.commit()
+            pending = 0
 
     ingestion.status = "completed"
     ingestion.completed_at = datetime.now(UTC)
@@ -281,6 +302,8 @@ def _ingest_batch(db: Session, run: DiscoveryRun, limit: int) -> None:
     counts["by_country"] = by_country
     if run.source_name == "gleif":
         counts["by_entity_type"] = {"legal_entity": run.ingested}
+    elif run.source_name == "sec_edgar":
+        counts["by_entity_type"] = {"operating_company": run.ingested}
     run.result_counts = counts
     run.updated_at = datetime.now(UTC)
     db.commit()

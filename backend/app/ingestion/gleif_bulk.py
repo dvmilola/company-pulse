@@ -18,7 +18,8 @@ def stage_gleif_page(db: Session, run: DiscoveryRun) -> None:
     path = require_pinned_file(Path(run.pinned_file_path), run.pinned_file_checksum)
     cursor = dict(run.cursor_state or {})
     targets = default_targets(
-        run.scope.get("regional_targets") if isinstance(run.scope.get("regional_targets"), dict) else None
+        run.scope.get("regional_targets") if isinstance(run.scope.get("regional_targets"), dict) else None,
+        max_records=run.max_records,
     )
     book = QuotaBook(
         regional_targets=targets,

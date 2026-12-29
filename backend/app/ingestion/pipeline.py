@@ -14,6 +14,7 @@ from app.models.company_field_fact import CompanyFieldFact
 from app.models.company_identifier import CompanyIdentifier
 from app.models.company_industry import CompanyIndustry
 from app.models.company_product import CompanyProduct
+from app.models.company_relationship import CompanyRelationship
 from app.models.company_source_observation import CompanySourceObservation
 from app.models.company_source_record import CompanySourceRecord
 from app.models.company_technology import CompanyTechnology
@@ -157,6 +158,8 @@ def ingest_record(
         "technology_name",
     )
     record_duplicate_candidates(db, company, normalized)
+    _upsert_relationships(db, company, observation, record)
+    _link_pending_parents(db, company, normalized)
     db.flush()
     return company
 
@@ -226,6 +229,8 @@ def _observed_fields(
         "founded_year": normalized.founded_year,
         "company_status": normalized.company_status,
         "entity_type": normalized.entity_type,
+        "direct_parent_lei": record.extras.get("direct_parent_lei"),
+        "ultimate_parent_lei": record.extras.get("ultimate_parent_lei"),
     }
     observed: dict[str, str] = {}
     for field_name, value in raw.items():
@@ -284,6 +289,69 @@ def _record_field_facts(
         )
 
 
+
+
+def _upsert_relationships(
+    db: Session,
+    company: Company,
+    observation: CompanySourceObservation,
+    record: RawRecord,
+) -> None:
+    child_lei = str(record.external_id)
+    pairs = (
+        ("direct_parent", record.extras.get("direct_parent_lei")),
+        ("ultimate_parent", record.extras.get("ultimate_parent_lei")),
+    )
+    for relationship_type, related_lei in pairs:
+        if not isinstance(related_lei, str) or not related_lei.strip():
+            continue
+        lei = related_lei.strip().upper()
+        if child_lei and lei == str(child_lei).upper():
+            continue
+        existing = db.scalar(
+            select(CompanyRelationship).where(
+                CompanyRelationship.company_id == company.id,
+                CompanyRelationship.relationship_type == relationship_type,
+                CompanyRelationship.related_lei == lei,
+                CompanyRelationship.observation_id == observation.id,
+            )
+        )
+        if existing is not None:
+            continue
+        parent = db.scalar(
+            select(CompanyIdentifier).where(
+                CompanyIdentifier.identifier_type == "lei",
+                CompanyIdentifier.identifier_value == lei,
+            )
+        )
+        db.add(
+            CompanyRelationship(
+                company_id=company.id,
+                related_company_id=parent.company_id if parent is not None else None,
+                related_lei=lei,
+                relationship_type=relationship_type,
+                observation_id=observation.id,
+                observed_at=observation.observed_at,
+            )
+        )
+
+
+def _link_pending_parents(
+    db: Session, company: Company, normalized: NormalizedCompany
+) -> None:
+    lei = normalized.identifiers.get("lei")
+    if not lei:
+        return
+    pending = db.scalars(
+        select(CompanyRelationship).where(
+            CompanyRelationship.related_lei == lei,
+            CompanyRelationship.related_company_id.is_(None),
+        )
+    ).all()
+    for row in pending:
+        if row.company_id == company.id:
+            continue
+        row.related_company_id = company.id
 
 
 def _upsert_identifiers(

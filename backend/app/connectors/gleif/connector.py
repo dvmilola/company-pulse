@@ -39,7 +39,14 @@ class GleifConnector:
         lei = _cell(row, "LEI")
         if not lei:
             raise ValueError("GLEIF row is missing LEI")
-        return RawRecord(external_id=lei, payload=dict(row))
+        extras: dict[str, Any] = {}
+        direct = _parent_lei(row, "direct")
+        ultimate = _parent_lei(row, "ultimate")
+        if direct and direct != lei:
+            extras["direct_parent_lei"] = direct
+        if ultimate and ultimate != lei:
+            extras["ultimate_parent_lei"] = ultimate
+        return RawRecord(external_id=lei, payload=dict(row), extras=extras)
 
     def normalize(self, record: RawRecord) -> NormalizedCompany:
         row = record.payload
@@ -124,6 +131,26 @@ def _country_from_jurisdiction(value: str | None) -> str | None:
     if len(raw) >= 2 and raw[:2].isalpha():
         return normalize_country(raw[:2])
     return normalize_country(raw)
+
+
+def _parent_lei(row: dict[str, Any], kind: str) -> str | None:
+    keys = {
+        "direct": (
+            "Entity.DirectParent.LEI",
+            "DirectParent.LEI",
+            "Relationship.DirectParent.LEI",
+        ),
+        "ultimate": (
+            "Entity.UltimateParent.LEI",
+            "UltimateParent.LEI",
+            "Relationship.UltimateParent.LEI",
+        ),
+    }
+    for key in keys[kind]:
+        value = _cell(row, key)
+        if value:
+            return value.upper()
+    return None
 
 
 def is_active_entity(row: dict[str, Any], include_inactive: bool) -> bool:
