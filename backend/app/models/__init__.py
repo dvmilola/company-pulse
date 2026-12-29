@@ -12,6 +12,7 @@ from app.models.company_technology import CompanyTechnology
 from app.models.data_source import DataSource
 from app.models.discovery_candidate import DiscoveryCandidate
 from app.models.discovery_run import DiscoveryRun
+from app.models.gleif_golden_copy import GleifGoldenCopyVersion
 from app.models.duplicate_candidate import DuplicateCandidate
 from app.models.ingestion_cursor import IngestionCursor
 from app.models.ingestion_job import IngestionJob
@@ -34,6 +35,7 @@ __all__ = [
     "DataSource",
     "DiscoveryCandidate",
     "DiscoveryRun",
+    "GleifGoldenCopyVersion",
     "DuplicateCandidate",
     "IngestionCursor",
     "IngestionJob",
